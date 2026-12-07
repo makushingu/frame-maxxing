@@ -14,60 +14,24 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findChrome } from './browser.js';
 import { openFilm } from './capture.js';
-import { FmError, readSource, writeSource } from './project.js';
-import { N, RATE, biquad, db, decay, drive, ensemble, glide, mix, mtof, noise, osc, partials, peakTo, reverb, reverse, rng, shape, sinp, undb } from './dsp.js';
+import { FmError, readJson, readSource, writeSource } from './project.js';
+import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof, noise, osc, peakTo, reverb, rng, shape, undb } from './dsp.js';
+import { LIST_SFX, SFX, air, crush, peakAll, take } from './sfx.js';
 import { CHANNELS, REVERBS, applyChain, glue, plate } from './fx.js';
 import { readScore, renderComposed } from './composed.js';
 import { packDir } from './samples.js';
 import { DRUMS, INSTRUMENTS, MOODS, voice, drum, PRODUCTS, STYLES, deg, describe, master, pickBpm, plan, pump, renderScore } from './score.js';
 
-export { RATE, rng, pickBpm, plan, MOODS, STYLES, PRODUCTS };
+export { RATE, SFX, rng, pickBpm, plan, MOODS, STYLES, PRODUCTS };
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // ---------- sound effects ----------
-// Each returns { sig: mono | [L, R], lead }: the sound starts `lead` seconds before the hit time, so the
-// impact (or the end of a swell) lands exactly on `at`. `o.dur` sets the length of continuous ones.
-
-export const SFX = {
-  pop: { about: 'a small element appears (note: scale degree)', fn: (o, r, key) => ({ sig: peakTo(mix([glide(key(o.note ?? 5, 5), key(o.note ?? 5, 4), 0.09, 0.035)], [decay(biquad(noise(0.006, r), 'hp', 3000), 0.002), 0.3]), 0.5), lead: 0 }) },
-  tick: { about: 'tiny UI tick, a bar or row arriving', fn: (o, r) => ({ sig: peakTo(mix([partials(2600 * (o.pitch ?? 1), 0.03, [[1, 1, 0.008], [2.7, 0.4, 0.004]], 0.0005)], [decay(biquad(noise(0.01, r), 'hp', 5000), 0.002), 0.4]), 0.35), lead: 0 }) },
-  click: { about: 'mouse or button click', fn: (o, r) => ({ sig: peakTo(mix([decay(biquad(noise(0.02, r), 'bp', 3200, 1.5), 0.003)], [decay(biquad(noise(0.02, r), 'bp', 2400, 1.5), 0.003), 0.6, 0.055]), 0.45), lead: 0 }) },
-  whoosh: { about: 'something sweeps past (0.5 s, peaks on the hit)', fn: (o, r) => sweep(o.dur ?? 0.5, 450, 2600, 0.6, r, 0.45) },
-  whip: { about: 'fast camera whip / slide-out', fn: (o, r) => sweep(o.dur ?? 0.24, 900, 4200, 0.55, r, 0.5) },
-  thud: { about: 'a card or object lands on the desk', fn: (o, r) => ({ sig: peakTo(mix([glide(120 * (o.pitch ?? 1), 52, 0.22, 0.09)], [decay(biquad(noise(0.08, r), 'lp', 900), 0.025), 0.6], [decay(biquad(noise(0.03, r), 'bp', 2500, 1), 0.008), 0.18]), 0.6), lead: 0 }) },
-  impact: { about: 'a title slams in (big, use once or twice)', fn: (o, r) => ({ sig: peakTo(biquad(mix([glide(95, 45, 0.9, 0.22)], [decay(biquad(noise(0.5, r), 'lp', 2400), 0.12), 0.8], [decay(biquad(noise(0.05, r), 'hp', 3000), 0.02), 0.35]), 'hp', 40), 0.8), lead: 0 }) },
-  paper: { about: 'paper, a sticky note or photo slapped down', fn: (o, r) => { const s = biquad(noise(0.16, r), 'bp', 3000, 0.6); return { sig: peakTo(shape(s, (u, t) => Math.exp(-t / 0.045) * (0.6 + 0.4 * Math.sin(t * 380))), 0.45), lead: 0 }; } },
-  stamp: { about: 'a rubber stamp thumps down', fn: (o, r) => ({ sig: peakTo(mix([glide(140, 60, 0.25, 0.07)], [decay(biquad(noise(0.06, r), 'bp', 1400, 0.8), 0.02), 0.9], [decay(biquad(noise(0.02, r), 'hp', 4000), 0.006), 0.3]), 0.7), lead: 0 }) },
-  ding: { about: 'a bell: something is right / done (note: scale degree)', fn: (o, r, key) => ({ sig: peakTo(INSTRUMENTS.glass(key(o.note ?? 1, 6), 1.6), 0.4), lead: 0 }) },
-  chime: { about: 'two rising bell notes: a reveal, the end card', fn: (o, r, key) => ({ sig: peakTo(mix([INSTRUMENTS.glass(key(1, 5), 1.4)], [INSTRUMENTS.glass(key(5, 5), 1.6), 0.9, 0.11]), 0.45), lead: 0 }) },
-  sparkle: { about: 'glitter: a highlight, a star', fn: (o, r, key) => { const parts = []; for (let k = 0; k < 7; k++) parts.push([INSTRUMENTS.glass(key([1, 3, 5, 6, 8][Math.floor(r() * 5)], 6 + (r() < 0.4 ? 1 : 0)), 0.5), 0.5 - k * 0.05, k * 0.045 + r() * 0.02]); return { sig: peakTo(mix(...parts), 0.3), lead: 0 }; } },
-  count: { about: 'a number counting up (dur; dense then slowing, like expo.out)', fn: (o, r) => { const dur = o.dur ?? 1.2, n = o.ticks ?? 22, parts = []; for (let k = 0; k < n; k++) { const t = (-Math.log2(1 - (k / n) * 0.999) / 10) * dur; parts.push([partials(1900 + 1300 * (k / n), 0.025, [[1, 1, 0.006], [2.4, 0.3, 0.003]], 0.0005), 0.6, t]); } return { sig: peakTo(mix(...parts), 0.3), lead: 0 }; } },
-  riser: { about: 'a swell that ends on the hit (dur)', fn: (o, r) => { const dur = o.dur ?? 0.8, s = biquad(noise(dur, r), 'bp', (u) => 500 + 5000 * u * u, 0.8), t = glide(180, 720, dur, 99); return { sig: peakTo(shape(mix([s], [t, 0.15]), (u) => Math.pow(u, 2.2) * (u > 0.97 ? (1 - u) / 0.03 : 1)), 0.4), lead: dur }; } },
-  draw: { about: 'a marker or pen stroke (dur) — underlines, circles', fn: (o, r) => { const dur = o.dur ?? 0.5, s = biquad(noise(dur, r), 'bp', (u) => 2600 + 900 * Math.sin(u * 19), 1.2); const w = rng(9); let g = 0.5; return { sig: peakTo(shape(s, (u) => { if ((Math.round(u * 4000) & 63) === 0) g = 0.45 + w() * 0.55; return g * Math.min(1, u / 0.06, (1 - u) / 0.1); }), 0.22), lead: 0 }; } },
-  type: { about: 'keyboard typing (dur)', fn: (o, r) => { const dur = o.dur ?? 0.8, parts = []; for (let t = 0; t < dur; t += 0.06 + r() * 0.06) parts.push([decay(biquad(noise(0.03, r), 'bp', 1800 + r() * 1800, 2), 0.006), 0.5 + r() * 0.5, t]); return { sig: peakTo(mix(...parts), 0.3), lead: 0 }; } },
-  boing: { about: 'a spring: a jump, a playful reaction', fn: () => { const n = N(0.5), s = new Float32Array(n); let ph = 0; for (let i = 0; i < n; i++) { const t = i / RATE; ph += (220 + 300 * (t / 0.5) + 60 * Math.sin(t * 70) * Math.exp(-t / 0.2)) / RATE; s[i] = sinp(ph) * Math.exp(-t / 0.18); } return { sig: peakTo(s, 0.4), lead: 0 }; } },
-  slide: { about: 'slide whistle falling (dur)', fn: (o) => ({ sig: peakTo(glide(1500, 320, o.dur ?? 0.35, 99, 0.01), 0.35), lead: 0 }) },
-  hit: { about: 'a short punch for a hard cut on the beat (kick + click; tech montages)', fn: (o, r) => ({ sig: peakTo(mix([glide(160 * (o.pitch ?? 1), 48, 0.2, 0.06)], [decay(biquad(noise(0.03, r), 'hp', 3500), 0.006), 0.7], [decay(biquad(noise(0.08, r), 'bp', 1800, 1), 0.02), 0.35]), 0.7), lead: 0 }) },
-  subdrop: { about: 'an 808 sub falling away under a drop or a big reveal (dur)', fn: (o) => ({ sig: peakTo(drive(glide(110, 30, o.dur ?? 1.4, (o.dur ?? 1.4) * 0.45), 1.3), 0.8), lead: 0 }) },
-  reverse: { about: 'a reversed cymbal swelling into the hit (dur; ends on `at`)', fn: (o, r) => { const dur = o.dur ?? 1.2, x = reverse(mix([decay(biquad(noise(dur, r), 'hp', 2500), dur * 0.3)], [decay(biquad(noise(dur, r), 'bp', 7000, 0.7), dur * 0.2), 0.6])); return { sig: peakTo(x, 0.4), lead: dur }; } },
-  glitch: { about: 'a digital stutter burst: a glitch cut, data corrupting, a screen switching', fn: (o, r) => { const dur = o.dur ?? 0.3, parts = []; for (let t = 0; t < dur; t += 0.018 + r() * 0.03) { const g = r() < 0.5 ? osc('square', 300 + r() * 2400, 0.012 + r() * 0.02) : biquad(noise(0.015 + r() * 0.02, r), 'bp', 1000 + r() * 6000, 2); parts.push([decay(g, 0.02), 0.4 + r() * 0.6, t]); } return { sig: peakTo(crush(mix(...parts), 3, 6), 0.4), lead: 0 }; } },
-  shutter: { about: 'camera shutter: a photo, a screenshot', fn: (o, r) => ({ sig: peakTo(mix([decay(biquad(noise(0.03, r), 'bp', 2200, 1.2), 0.005)], [decay(biquad(noise(0.05, r), 'bp', 1500, 0.9), 0.012), 0.8, 0.07]), 0.5), lead: 0 }) },
-};
-
-// A noise sweep with a pan from left to right; peaks at `peak` (0..1) of its length, which is the hit.
-function sweep(dur, lo, hi, peak, r, gain) {
-  const s = biquad(noise(dur, r), 'bp', (u) => lo + (hi - lo) * Math.sin(Math.PI * Math.min(1, u / peak / 2 + (u > peak ? (u - peak) / (1 - peak) / 2 : 0))), 1.1);
-  shape(s, (u) => (u < peak ? Math.pow(u / peak, 2) : Math.exp(-((u - peak) / (1 - peak)) * 3.5)));
-  peakTo(s, gain);
-  const L = new Float32Array(s.length), R = new Float32Array(s.length);
-  for (let i = 0; i < s.length; i++) { const p = i / s.length; L[i] = s[i] * Math.cos(p * Math.PI / 2); R[i] = s[i] * Math.sin(p * Math.PI / 2); }
-  return { sig: [L, R], lead: dur * peak };
-}
+// The designs live in sfx.js (one catalogue for films and `fm sfx`); each hit is one audited take that starts `lead`
+// seconds before `at`, so the impact (or the end of a swell) lands exactly on it.
 
 // Effect kits: the same names, re-voiced to live in the music's world. A chiptune film gets 8-bit blips,
 // a cinematic one braams and booms, an organic one plucks and glockenspiel; `post` colours the whole kit.
-const crush = (x, keep = 4, bits = 5) => { const q = Math.pow(2, bits - 1); let h = 0; for (let i = 0; i < x.length; i++) { if (i % keep === 0) h = Math.round(x[i] * q) / q; x[i] = h; } return x; };
 const sq = (f, sec, duty = 0.25, bend = null) => decay(osc('pulse', f, sec, { duty, bend }), sec * 0.6, 0.001);
 export const KITS = {
   clean: {},
@@ -92,7 +56,7 @@ export const KITS = {
   cinematic: {
     impact: (o, r, key) => peakTo(mix([drive(ensemble(key(1, 2), 1.8, { voices: 5, spread: 0.01, cutoff: (u) => 300 + 2000 * Math.exp(-u * 4), att: 0.01, rel: 0.6 }, r), 1.5), 0.7], [glide(80, 32, 1.6, 0.5)], [decay(biquad(noise(1.2, r), 'hp', 3000), 0.5), 0.25]), 0.85),
     thud: (o, r) => peakTo(mix([glide(90 * (o.pitch ?? 1), 40, 0.6, 0.2)], [decay(biquad(noise(0.3, r), 'lp', 600), 0.08), 0.6]), 0.65),
-    whoosh: (o, r) => sweep(o.dur ?? 0.8, 250, 1800, 0.65, r, 0.5),
+    whoosh: (o, r) => { const dur = o.dur ?? 0.8; return { sig: peakAll(air(r, dur, 0.65, 700 * (o.pitch ?? 1)), 0.5), lead: dur * 0.65 }; },
     riser: (o, r, key) => { const dur = o.dur ?? 1.2, s = biquad(noise(dur, r), 'bp', (u) => 300 + 4000 * u * u, 0.7), st = ensemble(key(1, 3), dur, { voices: 5, spread: 0.01, cutoff: (u) => 400 + 4000 * u, att: dur * 0.6, rel: 0.02 }, r); return { sig: peakTo(shape(mix([s, 0.7], [st, 0.6]), (u) => Math.pow(u, 1.8) * (u > 0.97 ? (1 - u) / 0.03 : 1)), 0.45), lead: dur }; },
     chime: (o, r, key) => peakTo(mix([voice('piano')(key(1, 4), 2.5, 0.7, r)], [INSTRUMENTS.glass(key(5, 5), 2), 0.6, 0.12]), 0.42),
     ding: (o, r, key) => peakTo(voice('bell')(key(o.note ?? 1, 5), 2), 0.4),
@@ -111,8 +75,8 @@ function renderSfx(p, hits, track) {
   const key = (degree, oct) => mtof(deg(p, Math.round(degree) - 1, oct - 4)); // 1-based scale degree in the film's key
   const kit = KITS[p.kit] || KITS.clean;
   hits.forEach((h, i) => {
-    const r = rng(`${h.name}:${i}:${h.at}`);
-    let out = kit[h.name] ? kit[h.name](h, r, key) : SFX[h.name].fn(h, r, key);
+    const seed = `${h.name}:${i}:${h.at}`;
+    let out = kit[h.name] ? kit[h.name](h, rng(seed), key) : take(h.name, h, seed, key);
     if (out instanceof Float32Array) out = { sig: out, lead: 0 };
     let { sig, lead } = out;
     if (kit.post) sig = Array.isArray(sig) ? sig.map((c) => kit.post(c)) : kit.post(sig);
@@ -143,11 +107,7 @@ export class Track {
 
 // Integrated loudness, ITU-R BS.1770-4 (K-weighting, 400 ms blocks, 75 % overlap, both gates). 48 kHz.
 export function loudness(L, R) {
-  const kw = (x) => {
-    const st = (x, b, a) => { const o = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const y = b[0] * x[i] + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = y; o[i] = y; } return o; };
-    return st(st(x, [1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, 0.73248077421585]), [1, -2, 1], [1, -1.99004745483398, 0.99007225036621]);
-  };
-  const chans = [kw(L), ...(R ? [kw(R)] : [])];
+  const chans = [kweight(L), ...(R ? [kweight(R)] : [])];
   const size = Math.round(0.4 * RATE), hop = Math.round(0.1 * RATE), blocks = [];
   for (let s = 0; s + size <= chans[0].length; s += hop) {
     let z = 0;
@@ -286,13 +246,14 @@ function buildSweep(t, from, to) {
 }
 const applyGain = (t, g) => { for (let i = 0; i < t.n; i++) { t.L[i] *= g[i]; t.R[i] *= g[i]; } };
 
-export function toWav(t) {
-  const n = t.n, buf = Buffer.alloc(44 + n * 4), r = rng(1);
-  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 4, 4); buf.write('WAVEfmt ', 8);
+// 48 kHz stereo PCM, 16-bit (TPDF dither) or 24-bit
+export function toWav(t, bits = 16) {
+  const n = t.n, B = bits / 8, buf = Buffer.alloc(44 + n * 2 * B), r = rng(1), full = 2 ** (bits - 1) - 1;
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2 * B, 4); buf.write('WAVEfmt ', 8);
   buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(2, 22); buf.writeUInt32LE(RATE, 24);
-  buf.writeUInt32LE(RATE * 4, 28); buf.writeUInt16LE(4, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(n * 4, 40);
-  const q = (x) => Math.max(-32768, Math.min(32767, Math.round(x * 32767 + (r() - r()))));
-  for (let i = 0; i < n; i++) { buf.writeInt16LE(q(t.L[i]), 44 + i * 4); buf.writeInt16LE(q(t.R[i]), 46 + i * 4); }
+  buf.writeUInt32LE(RATE * 2 * B, 28); buf.writeUInt16LE(2 * B, 32); buf.writeUInt16LE(bits, 34); buf.write('data', 36); buf.writeUInt32LE(n * 2 * B, 40);
+  const q = (x) => Math.max(-full - 1, Math.min(full, Math.round(x * full + (bits === 16 ? r() - r() : 0))));
+  for (let i = 0; i < n; i++) { buf.writeIntLE(q(t.L[i]), 44 + i * 2 * B, B); buf.writeIntLE(q(t.R[i]), 44 + i * 2 * B + B, B); }
   return buf;
 }
 
@@ -408,7 +369,7 @@ function externalLines(ext, p0, score) {
   return lines;
 }
 
-export const SFX_HELP = () => Object.entries(SFX).map(([k, v]) => `  ${k.padEnd(8)} ${v.about}`).join('\n');
+
 
 // The whole soundtrack from a probe (what index.html declares): score, effects, automation, mix, master.
 // With `score` (the fm-score ABC text) the music is the agent's composition, fitted to the picture; otherwise
@@ -488,7 +449,7 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
 }
 
 export const LIST = () => [
-  `Effects for FM.sfx(name, at, { gain, pan, pitch, note, dur }):\n${SFX_HELP()}`,
+  `Effects for FM.sfx(name, at, { gain, pan, dur, pitch (ratio), intensity (0..1), note }); one on its own: fm sfx "words":\n${LIST_SFX()}`,
   `\nProducts for FM.music({ product }) — three directions each, picked by the film's seed (brand or id); variant: 0–2 or seed: n to choose or reroll:`,
   ...Object.entries(PRODUCTS).map(([k, v]) => `  ${k.padEnd(10)} ${v.about.padEnd(36)} ${v.styles.join(' · ')}`),
   `\nStyles for FM.music({ style }) (style:variant where listed):`,
@@ -573,7 +534,7 @@ export async function sound(project, opts = {}, log = () => {}) {
   const assets = join(project.root, 'assets'), wav = join(assets, 'sound.wav'), memo = join(project.om, 'sound.json');
   if (!opts.fresh) {
     let m = null;
-    try { m = JSON.parse(readFileSync(memo, 'utf8')); } catch { /* first run */ }
+    try { m = readJson(memo); } catch { /* first run */ }
     if (m && m.key === key && stamp(wav) === m.wav) {
       const fresh = readSource(project);
       const out = applySound(fresh.html, { src: 'assets/sound.wav', duration: m.duration });

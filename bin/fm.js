@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // om — the framemaxxing command line. Agents and people use the same commands.
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FmError, openProject, readSource, readVariables, scan, setVariables, undo, writeSource, snapshot } from '../src/project.js';
+import { FmError, openProject, readJson, readSource, readVariables, scan, setVariables, undo, writeSource, snapshot } from '../src/project.js';
 import { claim, comments, pending, resolve as resolveComment, setStatus } from '../src/inbox.js';
 import { findChrome, chromeVersion, NO_CHROME } from '../src/browser.js';
 import { render } from '../src/render.js';
 
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = JSON.parse(readFileSync(join(PKG, 'package.json'), 'utf8')).version;
+const VERSION = readJson(join(PKG, 'package.json')).version;
 
 const HELP = `framemaxxing ${VERSION} — motion graphics made by your coding agent, edited by pointing at the frame.
 
@@ -38,6 +38,7 @@ const HELP = `framemaxxing ${VERSION} — motion graphics made by your coding ag
   fm fork <dir> <newdir> --size 1080x1920   copy into a new frame size; the re-layout lands in the inbox
   fm voice <dir> --text <file|"文本"> | --audio <file> [--voice say:Tingting|zf_xiaobei] [--fit]   narration, word cues, .srt
   fm sound [dir] [--list] [--off]   music + sound effects from the scenes, FM.sfx hits and an fm-score (fm render refreshes it)
+  fm sfx "<words>" [-o file.wav] [--seed n] [--dur s] [--pitch semitones] [--n takes] [--bits 16|24] [--sound name] [--list]   one sound effect from plain words (48 kHz stereo WAV), each take audited
   fm sound [dir] --music <file> [--start sec] [--bpm n] [--arrange off|auto] [--stretch bpm]   a real track as the music: copied into assets/music/, declared as FM.music({ src }), its beats read for FM.beat / FM.downbeat / FM.drop
   fm music [--list]             the tracks on this machine (default library + your own): mood, bpm, length
   fm music build [ids…]         download the default library to ~/.cache/framemaxxing/music (sha256 checked; FM_MUSIC overrides)
@@ -65,7 +66,8 @@ function parse(argv) {
       if (v !== undefined) flags[k] = v;
       else if (argv[i + 1] && !argv[i + 1].startsWith('--')) flags[k] = argv[++i];
       else flags[k] = true;
-    } else pos.push(a);
+    } else if (/^-[a-z]$/.test(a) && argv[i + 1] !== undefined) flags[a.slice(1)] = argv[++i];
+    else pos.push(a);
   }
   return { flags, pos };
 }
@@ -265,6 +267,10 @@ async function main() {
     case 'sound': {
       const { sound } = await import('../src/sound.js');
       return out(await sound(flags.list ? null : openProject(pos[0] || '.'), flags, (l) => process.stderr.write(l + '\n')));
+    }
+    case 'sfx': {
+      const { sfxCommand } = await import('../src/sfx.js');
+      return out(await sfxCommand(pos.join(' '), flags));
     }
     case 'beats': {
       if (!pos[0]) throw new FmError('usage: fm beats <file|dir> [--plot [out.png]] [--at sec] [--json]');

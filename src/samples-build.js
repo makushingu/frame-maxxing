@@ -5,9 +5,9 @@
 // drum kits are mixed down to stereo here (close mic centre, overheads panned). The result is a folder with
 // manifest.json that samples.js reads; without it the score falls back to synthesis.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FmError } from './project.js';
+import { FmError, readJson } from './project.js';
 import { packDir } from './samples.js';
 
 // octave: the library's naming convention against scientific pitch (Versilian names middle C "C3"),
@@ -153,7 +153,7 @@ function tree(src, cache) {
     const r = spawnSync('curl', ['-sfL', `https://api.github.com/repos/${src.repo}/git/trees/${src.sha}?recursive=1`, '-o', f]);
     if (r.status !== 0) throw new FmError(`could not list ${src.repo} (curl exit ${r.status})`);
   }
-  return JSON.parse(readFileSync(f, 'utf8')).tree.filter((x) => x.type === 'blob').map((x) => x.path);
+  return readJson(f).tree.filter((x) => x.type === 'blob').map((x) => x.path);
 }
 
 function archive(src, cache) {
@@ -268,7 +268,7 @@ export async function buildSamples({ out = packDir(), only = null, log = () => {
     (spec.release ? inst.releases : inst.samples).push(entry);
     if ((k + 1) % 50 === 0) log(`samples  ${k + 1}/${jobs.length}`);
   });
-  const prev = existsSync(join(out, 'manifest.json')) ? JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')).instruments : {};
+  const prev = existsSync(join(out, 'manifest.json')) ? readJson(join(out, 'manifest.json')).instruments : {};
   const instruments = { ...(only ? prev : {}) };
   const order = (a, b) => (a.root ?? 0) - (b.root ?? 0) || String(a.layer).localeCompare(String(b.layer)) || String(a.rr).localeCompare(String(b.rr));
   for (const [id, v] of Object.entries(insts)) {
