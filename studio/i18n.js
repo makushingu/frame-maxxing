@@ -219,8 +219,7 @@ export function t(key, vars = {}) {
   return s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
 }
 
-// Fills the static page: data-i18n (text), data-i18n-title, data-i18n-placeholder, data-i18n-aria,
-// and data-i18n-html, whose {kbd} placeholder becomes <kbd>C</kbd>.
+// Fills data-i18n, data-i18n-title, -placeholder, -aria and -html ({kbd} becomes <kbd>C</kbd>).
 export function applyI18n(root = document) {
   root.documentElement && (root.documentElement.lang = current);
   for (const n of root.querySelectorAll('[data-i18n]')) n.textContent = t(n.dataset.i18n);

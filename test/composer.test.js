@@ -6,7 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GM_DRUMS, fit, parseAbc, perform } from '../src/composer.js';
 import { readScore } from '../src/composed.js';
-import { findChrome, sound } from '../src/sound.js';
+import { sound } from '../src/sound.js';
+import { findChrome } from '../src/browser.js';
 import { openProject } from '../src/project.js';
 
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');

@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, cpSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RATE, SFX, Track, applySound, findChrome, hasSound, loudness, pickBpm, plan, readWav, sound, toWav } from '../src/sound.js';
+import { RATE, SFX, Track, applySound, hasSound, loudness, pickBpm, plan, readWav, sound, toWav } from '../src/sound.js';
+import { findChrome } from '../src/browser.js';
 import { openProject } from '../src/project.js';
 
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');

@@ -1,13 +1,6 @@
-// <fm-player src="film/index.html"> — plays a framemaxxing composition in a page: the studio, an exported
-// share page, the website. The film runs in an iframe with runtime/fm-engine.js injected (video: 'live'),
-// scaled to fit, and is driven from here: every animation frame seeks the timelines to the clock, footage
-// and the soundtrack play natively and are pulled back if they drift. Paused, it shows exactly frame t —
-// the same seek the renderer uses.
-//
-//   attributes  src · controls · autoplay · loop · muted · disable-click-to-play
-//   properties  currentTime (get/set) · duration · paused · muted · iframeElement
-//   methods     play() · pause() · seek(t)
-//   events      ready (detail: { duration, compositionWidth, compositionHeight }) · timeupdate · play · pause · ended · error
+// <fm-player src="film/index.html">: a composition in an iframe (fm-engine.js injected), timelines seeked to the clock each frame.
+// attributes src · controls · autoplay · loop · muted · disable-click-to-play; properties currentTime · duration · paused · muted ·
+// iframeElement; methods play() · pause() · seek(t); events ready ({ duration, compositionWidth, compositionHeight }) · timeupdate · play · pause · ended · error
 (function () {
   if (typeof customElements === 'undefined' || customElements.get('fm-player')) return;
   const CSS = `

@@ -1,11 +1,5 @@
-// fm check: what can go wrong in a composition before it is rendered. Two layers:
-//   source   reads index.html without a browser (milliseconds): structure, scripts that do not parse, variables,
-//            files that are not there, motion that is not a function of time, layout properties being tweened
-//   page     opens the film in Chrome and samples frames: page errors, length bookkeeping, text that is cut off,
-//            covered or unreadable, blank first/last frames, text held too briefly to read, no text in the first
-//            seconds (the hook), and whether a frame depends on what was played before it
-// Errors stop a render from being right; warnings are things to look at. Layout findings can be waived per element
-// with data-layout-allow-occlusion, data-layout-allow-overflow and data-layout-allow-overlap.
+// fm check: what can go wrong before a render. `source` reads index.html without a browser; `page` samples frames in Chrome.
+// Layout findings can be waived per element with data-layout-allow-occlusion / -overflow / -overlap.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,8 +108,7 @@ export function checkSource(project) {
     warned.add(first.toLowerCase());
     add('warning', 'font-not-shipped', `font-family "${first}" has no @font-face in the film — it renders only where that font is installed. Ship it: @font-face with a woff2/ttf file in assets/fonts/`, i);
   }
-  // A film about a product is made of the product: its logo as a file, its real interface, its pictures. A composition
-  // that loads no image, video or logo file at all drew everything itself (the grey-box UI of one-line films, 2026-10).
+  // a composition that loads no image, video or logo file drew the product itself instead of showing it
   const media = [...html.matchAll(/(?:src|poster|href)\s*=\s*["'`]([^"'`]+\.(?:png|jpe?g|webp|gif|svg|avif|mp4|mov|webm))|url\(\s*["']?([^"')]+\.(?:png|jpe?g|webp|gif|svg|avif))|["'`]((?:\.\/)?(?:assets|materials|media|img|images)\/[^"'`]+\.(?:png|jpe?g|webp|gif|svg|avif|mp4|mov|webm))/gi)]
     .map((m) => m[1] || m[2] || m[3]).filter((u) => u && !/^data:|vendor\/|^om-/.test(u));
   for (const m of html.matchAll(/placehold\.co|placeholder\.com|via\.placeholder|dummyimage\.com|picsum\.photos|placekitten|fakeimg\.pl|\blorem ipsum\b/gi)) add('warning', 'placeholder', `"${m[0]}" is a placeholder — use real content: the product's own images and text, a real one found online, or an openly licensed image (source in materials.md)`, m.index);
@@ -147,8 +140,7 @@ function tweenCalls(code) {
 // ---------- page ----------
 const LAYOUT = (t) => `(() => {
   const W = innerWidth, H = innerHeight, out = [], T = ${t};
-  // what is moving at T: the targets of every tween running then (nested timelines included). An element is judged
-  // only at rest — mid-fade contrast and a camera push that crops on purpose are not findings.
+  // what is moving at T (nested timelines included): an element is judged only at rest
   const moving = new Set();
   const walk = (tl, off) => { for (const c of tl.getChildren(false, true, true)) { const s = off + c.startTime(), e = s + c.totalDuration() / (c.timeScale() || 1);
     if (c.getChildren) { if (s <= T + 1e-6 && e >= T - 1e-6) walk(c, s); } else if (s <= T + 1e-6 && e >= T - 1e-6) for (const x of c.targets()) if (x && x.nodeType === 1) moving.add(x); } };

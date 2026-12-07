@@ -1,6 +1,4 @@
-// Finding a browser to drive: the Chrome the user already has; nothing is downloaded.
-//   1. FM_CHROME (a path)
-//   2. an installed Chrome / Chromium / Edge / Brave
+// Finding a browser to drive: FM_CHROME (a path), else an installed Chrome / Chromium / Edge / Brave; nothing is downloaded.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 

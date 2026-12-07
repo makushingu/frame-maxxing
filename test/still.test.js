@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findChrome } from '../src/sound.js';
+import { findChrome } from '../src/browser.js';
 import { still } from '../src/still.js';
 
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');

@@ -88,8 +88,7 @@ function bind(p) {
 }
 bind(player);
 
-// A new version loads in a second player behind the visible one, seeks to the same moment and
-// only then takes its place — the preview never flashes black while the agent iterates.
+// A new version loads in a hidden second player, seeks to the same moment, then swaps in: no black flash.
 let pending = null;
 function swapPlayer() {
   const { t, playing } = S.restore || { t: player.currentTime || 0, playing: false };
@@ -176,8 +175,7 @@ const view = () => {
 const toComp = (cx, cy) => { const { i, k } = view(); return { x: (cx - i.left) / k, y: (cy - i.top) / k }; };
 const toFrame = (x, y) => { const { f, i, k } = view(); return { x: i.left - f.left + x * k, y: i.top - f.top + y * k }; };
 
-// The object under a point: the smallest visible [data-fm-id] whose box contains it.
-// elementFromPoint is not enough — overlays often use pointer-events:none.
+// The object under a point: the smallest visible [data-fm-id] containing it (overlays may use pointer-events:none).
 // Effective opacity of a node (product up the tree); 0 when hidden.
 function alpha(node) {
   const w = win(); let a = 1;
@@ -190,8 +188,7 @@ function alpha(node) {
 }
 const visible = (node) => alpha(node) >= 0.05;
 const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width * r.height > 0;
-// Does this element actually draw something at (x, y)? A full-frame section whose content is still
-// transparent must not swallow clicks meant for the title underneath it.
+// Does this element draw something at (x, y)? A transparent full-frame section must not swallow clicks.
 function paints(n, x, y, depth = 0) {
   const w = win(), cs = w.getComputedStyle(n);
   if (!visible(n) || !inside(n.getBoundingClientRect(), x, y)) return false;

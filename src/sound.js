@@ -1,9 +1,5 @@
-// fm sound — the soundtrack, synthesized from the composition itself. A headless browser loads
-// index.html and reads what it declares: the scene labels (music sections), FM.sfx hits (effects),
-// FM.music options and the narration words (ducking). Everything is synthesized here in plain JS —
-// no samples, no network, no dependencies — and the same source always gives the same file.
-// The music itself is composed in score.js (styles, products, drop, ending, motif); this file renders
-// the effects in the style's kit, automates and mixes the buses and writes the master.
+// fm sound — the soundtrack, synthesized in plain JS from what index.html declares (labels, FM.sfx, FM.music, narration);
+// deterministic. The music is composed in score.js; this file renders the effects, automates, mixes and masters.
 import { soundprintReport } from './soundprint.js';
 import { createHash } from 'node:crypto';
 import { decode } from './beats.js';
@@ -12,7 +8,6 @@ import { applyBeats, attachMusic, beatsTag, cutAlignment, loadExternal, readBeat
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findChrome } from './browser.js';
 import { openFilm } from './capture.js';
 import { FmError, readJson, readSource, writeSource } from './project.js';
 import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof, noise, osc, peakTo, reverb, rng, shape, undb } from './dsp.js';
@@ -27,11 +22,9 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // ---------- sound effects ----------
-// The designs live in sfx.js (one catalogue for films and `fm sfx`); each hit is one audited take that starts `lead`
-// seconds before `at`, so the impact (or the end of a swell) lands exactly on it.
+// Designs live in sfx.js; each hit starts `lead` seconds before `at` so the impact lands exactly on it.
 
-// Effect kits: the same names, re-voiced to live in the music's world. A chiptune film gets 8-bit blips,
-// a cinematic one braams and booms, an organic one plucks and glockenspiel; `post` colours the whole kit.
+// Effect kits: the same names re-voiced per music style; `post` colours the whole kit.
 const sq = (f, sec, duty = 0.25, bend = null) => decay(osc('pulse', f, sec, { duty, bend }), sec * 0.6, 0.001);
 export const KITS = {
   clean: {},
@@ -152,8 +145,7 @@ function compress(t, below, ratio, att = 0.008, rel = 0.15) {
     t.L[i] *= g; t.R[i] *= g;
   }
 }
-// Low-end balance: if the band under 120 Hz sits above 400 Hz–2 kHz (where laptops and
-// phones actually play), shelve it down by the excess (up to 8 dB) — a measured rule.
+// Low-end balance: if the band under 120 Hz sits above 400 Hz–2 kHz, shelve it down by the excess (up to 8 dB).
 function balanceLows(t, over = 0) {
   const n = t.n, mono = new Float32Array(n);
   for (let i = 0; i < n; i++) mono[i] = (t.L[i] + t.R[i]) / 2;
@@ -166,9 +158,7 @@ function balanceLows(t, over = 0) {
 }
 const peakOf = (t) => { let m = 0; for (let i = 0; i < t.n; i++) m = Math.max(m, Math.abs(t.L[i]), Math.abs(t.R[i])); return m; };
 
-// Music ducks under narration: -10 dB while a word is spoken (gaps under 0.3 s bridged), and the
-// presence band (~1–4 kHz) where speech lives is carved a further ~5 dB, so the voice sits in a hole
-// in the music instead of fighting it.
+// Music ducks under narration: -10 dB while a word is spoken (gaps < 0.3 s bridged), plus ~5 dB carved at 1–4 kHz.
 function duck(t, words, depth = 10) {
   if (!words?.length) return;
   const spans = [];
@@ -185,13 +175,9 @@ function duck(t, words, depth = 10) {
   }
 }
 
-// Gain automation for the music bus: the breath before the drop (down to near-silence for `suck`
-// seconds, straight back on the downbeat), the ending (button/stop cuts everything at `end`), and a
-// short dip under every big hit so the hit reads bigger than the music around it.
+// Music bus gain: near-silence for `suck` s before the drop, the ending cut at `end`, a short dip under every big hit.
 const DUCK_HITS = { impact: 6, stamp: 4, thud: 3, shutter: 2, hit: 2, subdrop: 3 };
-// A fader ride by section energy, like a mixer pushing the chorus: 1.0 stays, each 0.1 below it is
-// −1.2 dB (a verse at 0.6 sits ~5 dB under the drop, as in a mixed record), eased over 0.15 s at the cut. Without it the bus compressor and the loudness target level
-// a 0.55 verse and a 1.0 drop to within a dB of each other, and the film has no contour.
+// Fader ride by section energy: each 0.1 below 1.0 is −1.2 dB, eased over 0.15 s (else compression flattens the contour).
 function rideEnergy(t, sections, dur) {
   const target = new Float32Array(t.n).fill(1);
   sections.forEach((s, i) => { const g = undb(-12 * (1 - Math.min(1, s.energy))); for (let j = N(s.t); j < Math.min(t.n, N(sections[i + 1]?.t ?? dur + 1)); j++) target[j] = g; });
@@ -213,10 +199,7 @@ function automate(p, hits) {
   }
   return g;
 }
-// The mix, the way an engineer sets it up: each family through its own insert chain (EQ that keeps
-// everything but bass and kick out of the low end, chorus and width on keys and pads, tempo delays on
-// leads and plucks, drive on drums and bass), all sharing ONE reverb on a send so the band sits in one
-// room, then a gentle glue compressor on the whole. Keys that are acoustic instruments skip the chorus.
+// Per-family insert chains (EQ, chorus, delays, drive) sharing one send reverb, then a glue compressor.
 const ACOUSTIC_KEYS = /piano|guitar|uke|pizz|strings|harp|guzheng/;
 function mixBuses(p, bus, fxm, out) {
   const space = REVERBS[p.S.space || (p.kit === 'cinematic' || p.style.startsWith('ambient') ? 'hall' : p.kit === 'chip' ? 'room' : 'plate')];
@@ -284,13 +267,8 @@ export function readWav(file) {
 
 // ---------- reading the composition ----------
 
-// The browser lookup lives in browser.js (an installed Chrome first, nothing downloaded); kept exported from here for callers.
-export { findChrome };
-
-// Load the page in Chrome (the same engine as the render: variables at their defaults, fonts and ready promises
-// awaited) and read the timeline back: labels, FM.sfx hits, FM.music options. `html` is the text about to be
-// written, which may be newer than the file on disk. `page`: a page that already has index.html loaded and not yet
-// seeked (fm render lends one of its browsers) — read it instead of opening another.
+// Load the page in Chrome and read the timeline back (labels, FM.sfx hits, FM.music). `html`: text about to be written
+// (may be newer than disk). `page`: an already loaded, not yet seeked page to read instead of opening another.
 export async function probe(project, html, page = null) {
   let film = page;
   if (!film) {
@@ -335,8 +313,7 @@ export function applySound(html, { src, duration, off = false }) {
   return html.slice(0, at) + `\n  ${tag}` + html.slice(at);
 }
 
-// Projects made with an older runtime (before FM.sfx, or before FM.vars typed its values) get vendor/fm.js (and the clip engine)
-// refreshed from this package when they lack the marker. The old copies go to .fm/vendor-backup.
+// Older projects lacking the marker get vendor/fm.js (and the clip engine) refreshed; old copies go to .fm/vendor-backup.
 export function refreshRuntime(project, log) {
   const pairs = [['runtime/fm.js', 'vendor/fm.js', 'fm-beats'], ['runtime/clip/clip.js', 'vendor/clip/clip.js', 'C.SFX']];
   for (const [from, to, marker] of pairs) {
@@ -371,9 +348,7 @@ function externalLines(ext, p0, score) {
 
 
 
-// The whole soundtrack from a probe (what index.html declares): score, effects, automation, mix, master.
-// With `score` (the fm-score ABC text) the music is the agent's composition, fitted to the picture; otherwise
-// score.js composes it from the style.
+// The whole soundtrack from a probe: score (the fm-score ABC text, else composed from the style), effects, mix, master.
 export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musicOff = false, score = null, external = null } = {}) {
   let p;
   try { p = plan({ ...p0, voice: voiced }); } catch (e) { throw new FmError(e.message); }
@@ -385,8 +360,7 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
   const music = new Track(p.duration), fxm = new Track(p.duration);
   let trackInfo = null, composed = null;
   if (musicOn && external) {
-    // A real track replaces the synthesized music: the part of the file the plan lays under the film, at the music target.
-    // The score's own gain rides (hit dips, drop breath) belong to the synthesized bed; the narration ducking stays.
+    // A real track replaces the synthesized music; the score's gain rides are skipped, the narration ducking stays.
     const r = renderTrack(decode(external.file, RATE, external.plan.stretch || 1), external.plan);
     music.L.set(r.L); music.R.set(r.R);
     if (external.plan.arrange) external.measured = measureArrangement(r, external.plan, RATE); // 1 s each side of every join, jumps over 6 dB
@@ -408,7 +382,7 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
     const { kicks } = renderScore(p, { music, ...bus, fx: fxm }, r);
     pump(bus.pad, kicks, p.S.pump || 0, p.B);
     pump(bus.bass, kicks, 0.5, p.B, 0.35); // the bass steps aside for the kick, so the low end is one punch, not mud
-    // the per-family insert chains + shared reverb lost blind comparisons to the plain sum (2026-10-17); opt in while it is tuned
+    // insert chains are opt-in; the plain sum is the default
     if (process.env.FM_MIX === 'chains') mixBuses(p, bus, fxm, music);
     else {
       for (const t of [...Object.values(bus), fxm]) for (let i = 0; i < music.n; i++) { music.L[i] += t.L[i]; music.R[i] += t.R[i]; }
@@ -429,12 +403,11 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
   const [mw, ms] = (musicOn && p.S.reverb) || [0.12, 1];
   reverb(fx.L, fx.R, Math.max(0.08, mw * 0.6), ms); // the effects live in the music's room
 
-  // Levels. Alone: music at -18 LUFS, effects on top, master normalized to -14 LUFS (where social feeds normalize). Under narration
-  // the bed sits ~12 LU below the voice so speech stays clear.
+  // Levels: music -18 LUFS, master -14 LUFS; under narration the bed sits ~12 LU below the voice.
   const musicTarget = voiced ? (voiceLufs != null && isFinite(voiceLufs) ? voiceLufs - 12 : -28) : -18;
   const ml = musicOn ? loudness(music.L, music.R) : -Infinity;
   if (isFinite(ml)) music.scale(undb(musicTarget - ml));
-  // Over a real track every effect is a guest: 8 dB lighter by default (FM.music({ sfx: dB offset }) to change), one per cut at most.
+  // Over a real track effects are 8 dB lighter by default (FM.music({ sfx: dB })), one per cut at most.
   const sfxOffset = p0.music?.sfx != null && isFinite(Number(p0.music.sfx)) ? Number(p0.music.sfx) : trackInfo ? -8 : 0;
   const fxGain = undb((voiced ? musicTarget + 18 + 4 : -2) + sfxOffset); // effects were levelled against a -18 LUFS bed; a little hotter under a voice
   const out2 = new Track(p.duration);
@@ -458,8 +431,7 @@ export const LIST = () => [
   `Legacy moods (mallet style): ${Object.keys(MOODS).join(', ')}`,
 ].join('\n');
 
-// The source of every module the soundtrack is computed by (sound.js and what it imports, minus the browser side,
-// which only reads the timeline): a change there makes the next run rebuild instead of reusing an old wav.
+// Source of every module the soundtrack depends on (minus the browser side): a change forces a rebuild of the wav.
 const BROWSER_SIDE = new Set(['browser.js', 'capture.js', 'cdp.js', 'project.js']);
 function soundCode(dir, file = 'sound.js', seen = new Map()) {
   if (seen.has(file) || BROWSER_SIDE.has(file)) return [...seen.values()];
@@ -479,8 +451,7 @@ export async function sound(project, opts = {}, log = () => {}) {
     return 'sound    removed <audio id="fm-sound"> — the film is silent (assets/sound.wav is kept)';
   }
   refreshRuntime(project, log);
-  // fm sound --music <file> [--start s] [--bpm n]: the track goes into assets/music/ and the declaration into index.html,
-  // so the project reproduces the film on its own. --start / --bpm alone amend the track already declared.
+  // --music <file> copies the track to assets/music/ and declares it in index.html; --start / --bpm alone amend it.
   let musicFlag = opts.music;
   const num = (v) => (v == null || v === true || v === '' ? null : Number(v));
   if (musicFlag === true) throw new FmError('usage: fm sound [dir] --music <file> [--start sec] [--bpm n] [--arrange off|auto] [--stretch bpm]   (--music off silences the music)');
@@ -493,8 +464,7 @@ export async function sound(project, opts = {}, log = () => {}) {
     if (musicFlag !== 'off') musicFlag = undefined;
   }
   let p0 = await probe(project, html, opts.page);
-  // An external track brings its beat map: the film's cuts (FM.beat…) are read from it, so a changed map means the timeline
-  // may have moved — write it into index.html and read the timeline again until map and film agree.
+  // A changed beat map may move the cuts (FM.beat…): write it and re-read the timeline until map and film agree.
   let ext = null, rewrote = false;
   for (let round = 0; ; round++) {
     ext = p0.music?.src ? loadExternal(project, p0.music, p0.duration, { labels: p0.labels }) : null;
@@ -522,8 +492,7 @@ export async function sound(project, opts = {}, log = () => {}) {
     const w = readWav(voiceFile);
     if (w && w.rate === RATE) voiceLufs = loudness(w.data, null) + 3; // a mono voice plays on both speakers: +3 LU over one channel
   }
-  // The soundtrack is a pure function of what the page declares, the score, the voice, the sample pack and this code:
-  // when none of them changed since the last run, assets/sound.wav is already the answer (a render calls this every time).
+  // The soundtrack is a pure function of its inputs: when none changed, reuse assets/sound.wav.
   const LIB = dirname(fileURLToPath(import.meta.url));
   const stamp = (f) => { try { const st = statSync(f); return `${st.size}:${st.mtimeMs}`; } catch { return null; } };
   const key = createHash('sha256').update(JSON.stringify({
