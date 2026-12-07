@@ -49,3 +49,30 @@ test('qa: a render with music reports its beat grid', () => {
   assert.ok(r.sync?.grid, 'grid measured');
   assert.match(report(r), /beat grid 120/);
 });
+
+test('sync: a narrated render is held to the planned mix (bed + voice), and the grid is read on the music stem', async () => {
+  const { encodeAudio } = await import('../src/audio.js');
+  const { soundPlan } = await import('../src/sync.js');
+  const root = join(dir, 'narrated'), assets = join(root, 'assets');
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(assets, { recursive: true });
+  const bed = join(assets, 'sound.wav'), voice = join(assets, 'voice.wav');
+  ff('-i', wav, '-af', 'volume=-18dB', bed); // the click track ducked well under the voice
+  ff('-f', 'lavfi', '-i', "aevalsrc='0.9*sin(2*PI*230*t)*pow(sin(2*PI*1.3*t),6)':s=48000:d=9", '-ac', '1', voice); // phrases with gaps
+  const tracks = [{ id: 'fm-sound', file: bed, start: 0, duration: 10, mediaStart: 0, rate: 1, volume: 1 }, { id: 'fm-voice', file: voice, start: 0.5, duration: 9, mediaStart: 0, rate: 1, volume: 1 }];
+  const snd = join(root, 'mix.m4a'), out = join(root, 'film.mp4');
+  await encodeAudio(tracks, snd, { duration: 10, master: { lufs: -14, peak: -1.2 } });
+  ff('-i', pic, '-i', snd, '-map', '0:v', '-map', '1:a', '-c', 'copy', out);
+  // as the old check saw it: the soundtrack alone
+  const alone = sync(out, { fps: 30, soundtrack: bed });
+  assert.ok(alone.offset.match < 0.5, `the bed alone does not match a voiced mix: ${alone.offset.match}`);
+  assert.equal(soundPlan(root, join(root, '.fm'), null, [tracks[0]]).mix, null, 'only the soundtrack mixed: held to it as before');
+  const plan = soundPlan(root, join(root, '.fm'), null, tracks.map((t) => ({ ...t, file: t.file.slice(root.length + 1) })));
+  assert.equal(plan.mix.length, 2);
+  const s = sync(out, { fps: 30, ...plan });
+  assert.ok(s.offset.mixed && s.offset.match > 0.9 && Math.abs(s.offset.samples) <= 2, JSON.stringify(s.offset));
+  assert.ok(s.grid && Math.abs(s.grid.bpm - 120) < 0.5 && s.grid.stem === bed, JSON.stringify(s.grid));
+  const text = syncReport(s, 30).join('\n');
+  assert.match(text, /beat grid 120(\.\d+)? bpm on the music stem sound\.wav/);
+  assert.match(text, /✓ sound vs the planned mix \(sound\.wav \+ voice\.wav\)/);
+});

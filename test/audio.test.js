@@ -77,3 +77,20 @@ test('audio: loudness gives range and true peak, null without an audio stream, a
   assert.deepEqual(ebur128('Summary:\n  I: -70.0 LUFS ... Peak: -inf dBFS'), { lufs: -70, lra: null, peak: -Infinity });
   assert.equal(ebur128('Summary:\n  I: -inf LUFS'), null);
 });
+
+test('audio: with a master the sum of a quiet bed and a mono voice is levelled to -14 LUFS under -1 dBTP; without one it is summed as it is', { skip }, async () => {
+  const { dir, tone } = setup();
+  const bed = tone('bed.wav', 110, 0.02);
+  const voice = join(dir, 'voice.wav');
+  ff('-f', 'lavfi', '-i', "aevalsrc='0.9*sin(2*PI*200*t)*pow(sin(2*PI*2*t),8)':s=48000:d=3", '-ac', '1', voice);
+  const tracks = [{ id: 'fm-sound', file: bed, start: 0, duration: 4, mediaStart: 0, rate: 1, volume: 1 }, { id: 'fm-voice', file: voice, start: 0.5, duration: 3, mediaStart: 0, rate: 1, volume: 1 }];
+  const plain = join(dir, 'plain.m4a'), mastered = join(dir, 'mastered.m4a');
+  assert.equal((await encodeAudio(tracks, plain, { duration: 4 })).mode, 'mix');
+  const r = await encodeAudio(tracks, mastered, { duration: 4, master: { lufs: -14, peak: -1.2 } });
+  assert.equal(r.mode, 'master');
+  const m = loudness(mastered);
+  assert.ok(Math.abs(m.lufs + 14) <= 0.5 && m.peak <= -1, JSON.stringify({ m, r }));
+  assert.ok(Math.abs(loudness(plain).lufs + 14) > 1, 'the plain sum is not levelled');
+  const { readdirSync } = await import('node:fs');
+  assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.sum.')), [], 'the float sum is cleaned up');
+});

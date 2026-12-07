@@ -157,15 +157,19 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     const tracks = [];
     for (const m of items) {
       const file = localPath(m.src, project.root);
-      if (file && (m.tag === 'audio' || (m.tag === 'video' && !m.muted && hasAudio(file)))) tracks.push({ file, start: m.start, duration: m.duration, mediaStart: m.mediaStart, rate: m.rate, volume: m.volume });
+      if (file && (m.tag === 'audio' || (m.tag === 'video' && !m.muted && hasAudio(file)))) tracks.push({ id: m.id, file, start: m.start, duration: m.duration, mediaStart: m.mediaStart, rate: m.rate, volume: m.volume });
     }
     for (const t of tracks) if (!existsSync(t.file)) throw new FmError(`audio ${t.file} does not exist`);
     // An overlay goes on top of an edit that already has the sound; a GIF has none.
     const withSound = box.sound && !transparent ? tracks : [];
     const soundFile = box.sound && join(tmp, box.sound.file);
-    const sound = withSound.length ? encodeAudio(withSound, soundFile, { duration, codec: box.sound.codec, signal: stopSound.signal }).then(async (r) => {
+    // A narrated film (fm voice): the voice and the bed under it are levelled apart, so their sum is set to the delivery
+    // level here (-14 LUFS, true peak under -1 dBTP). Every other film keeps its tracks as they are.
+    const master = withSound.some((t) => t.id === 'fm-voice') ? { lufs: -14, peak: -1.2 } : null;
+    stats.tracks = withSound.map((t) => ({ ...t, duration: Number.isFinite(t.duration) ? t.duration : null }));
+    const sound = withSound.length ? encodeAudio(withSound, soundFile, { duration, codec: box.sound.codec, signal: stopSound.signal, master }).then(async (r) => {
       // a single wrapped file must come out as loud as it went in (checked on the encoded track, while the picture renders)
-      r.loudness = checkLoudness(soundFile, withSound.length === 1 ? withSound.map((t) => t.file) : []);
+      r.loudness = checkLoudness(soundFile, withSound.length === 1 && !r.master ? withSound.map((t) => t.file) : []);
       return r;
     }) : Promise.resolve({ mode: 'none', tracks: 0 });
     sound.catch(() => {}); // awaited below; a failure there must not surface early as an unhandled rejection
@@ -329,6 +333,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     else if (mux.mode === 'none') copyFileSync(picture, final);
     else run('ffmpeg', ['-v', 'error', '-y', '-i', picture, '-i', soundFile, '-map', '0:v', '-map', '1:a', '-c', 'copy', ...(format === 'webm' ? [] : ['-movflags', '+faststart']), final], 'could not put the sound under the picture'); // both streams already encoded
     if (mux.loudness) stats.loudness = mux.loudness;
+    if (mux.master) stats.master = mux.master;
     stats.audio = mux.mode;
     onLog(`muxed    ${at()}`);
     if (verify) verify(final); // a file that fails its check never reaches out/
@@ -415,9 +420,9 @@ export async function render(project, { format, fps, out, transparent = false, b
     process.off('exit', unfinished);
   }
   const { token } = readSource(project); // what was rendered: the source after the sound refresh
-  onLog(`done     ${r.stats.renderedFrames} of ${r.frames} frames rendered in ${r.stats.renderSeconds.toFixed(1)}s (${(r.stats.renderedFrames / r.stats.renderSeconds).toFixed(1)} fps), total ${r.stats.totalSeconds.toFixed(1)}s, workers ${r.stats.workers}, sound ${r.stats.audio}${r.stats.loudness?.lufs != null ? `, ${r.stats.loudness.lufs} LUFS` : ''}`);
+  onLog(`done     ${r.stats.renderedFrames} of ${r.frames} frames rendered in ${r.stats.renderSeconds.toFixed(1)}s (${(r.stats.renderedFrames / r.stats.renderSeconds).toFixed(1)} fps), total ${r.stats.totalSeconds.toFixed(1)}s, workers ${r.stats.workers}, sound ${r.stats.audio}${r.stats.loudness?.lufs != null ? `, ${r.stats.loudness.lufs} LUFS` : ''}${r.stats.master ? ` (voice + bed levelled to -14 LUFS: ${r.stats.master.gain >= 0 ? '+' : ''}${r.stats.master.gain} dB, true peak ${r.stats.master.peak} dBTP)` : ''}`);
   mkdirSync(project.om, { recursive: true });
-  writeFileSync(join(project.om, 'renders.jsonl'), JSON.stringify({ at: new Date().toISOString(), out: target, token, fps, format, video, workers: r.stats.workers, seconds: r.stats.totalSeconds, scenes: r.stats.scenes, ...(blur > 1 ? { blur } : {}), ...(transparent ? { transparent: true } : {}) }) + '\n', { flag: 'a' });
+  writeFileSync(join(project.om, 'renders.jsonl'), JSON.stringify({ at: new Date().toISOString(), out: target, token, fps, format, video, workers: r.stats.workers, seconds: r.stats.totalSeconds, scenes: r.stats.scenes, ...(r.stats.tracks?.length ? { tracks: r.stats.tracks } : {}), ...(r.stats.master ? { master: r.stats.master } : {}), ...(blur > 1 ? { blur } : {}), ...(transparent ? { transparent: true } : {}) }) + '\n', { flag: 'a' });
   return target;
 }
 

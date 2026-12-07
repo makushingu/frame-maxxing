@@ -1,6 +1,6 @@
 // fm qa — what a low-resolution, frame-by-frame look at a render catches: pops, dead time, hard cuts against the scene
 // labels, flashes, black stretches, loops, motion per second, and the sound (loudness, true peak, range, silences).
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ebur128 } from './audio.js';
 import { diff, frames, median, probe } from './media.js';
@@ -144,9 +144,19 @@ export function report(r) {
 
 // The scene labels of the render of `file` as fm render logged them in <project>/.fm/renders.jsonl; null if not logged.
 export function renderScenes(om, file) {
+  return renderLog(om, file)?.scenes || null;
+}
+
+// The sound tracks fm render mixed into `file` (ids, files, placement), as logged; null if not logged.
+export function renderTracks(om, file) {
+  return renderLog(om, file)?.tracks || null;
+}
+
+function renderLog(om, file) {
   let rows = [];
   try { rows = readFileSync(join(om, 'renders.jsonl'), 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return {}; } }); } catch { return null; }
-  return rows.reverse().find((x) => x.out === file)?.scenes || null;
+  const real = (f) => { try { return realpathSync(f); } catch { return f; } }, me = real(file);
+  return rows.reverse().find((x) => x.out === file || (x.out && real(x.out) === me)) || null;
 }
 
 // fm qa --sheet — the whole film as a few pictures: frames at a steady rate, tiled left to right, top to bottom

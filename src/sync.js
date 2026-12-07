@@ -1,7 +1,8 @@
 // fm qa, the music side: does the rendered sound sit on a steady beat grid, do the hits land on it, and is the sound in
 // the file where the planned soundtrack put it (AAC priming, mux offsets)?
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { mixPcm } from './audio.js';
 import { analyze } from './beats.js';
 import { levels, median, pcm } from './media.js';
 
@@ -68,43 +69,55 @@ export function lag(a, b, max = RATE / 5) {
 }
 
 // What fm qa holds the render to: the soundtrack fm sound wrote and the planned hits (effects from .fm/sound.json,
-// scene cuts from the render log).
-export function soundPlan(root, om, scenes) {
+// scene cuts from the render log). tracks: the sound tracks fm render mixed (render log); when other tracks than the
+// soundtrack were mixed (a voice, an <audio>, a clip's sound), the render is held to their planned sum, and the beat
+// grid is read on the soundtrack alone (the music stem: a voice on top hides its pulse).
+export function soundPlan(root, om, scenes, tracks = null) {
   const soundtrack = join(root, 'assets', 'sound.wav');
   let hits = [];
   try { hits = JSON.parse(readFileSync(join(om, 'sound.json'), 'utf8')).hits || []; } catch { /* no plan */ }
   for (const [k, v] of Object.entries(scenes || {})) if (k.startsWith('scene:') && v > 0.05) hits.push(v);
-  return { soundtrack: existsSync(soundtrack) ? soundtrack : null, hits: [...new Set(hits.map((t) => +Number(t).toFixed(3)))].sort((a, b) => a - b) };
+  const others = (tracks || []).filter((t) => t.file && resolve(root, t.file) !== soundtrack);
+  const mix = others.length ? tracks.map((t) => ({ ...t, file: resolve(root, t.file), duration: t.duration == null ? Infinity : t.duration })) : null;
+  return { soundtrack: existsSync(soundtrack) ? soundtrack : null, mix, hits: [...new Set(hits.map((t) => +Number(t).toFixed(3)))].sort((a, b) => a - b) };
 }
 
-export function sync(file, { fps = 30, soundtrack = null, hits = [] } = {}) {
+export function sync(file, { fps = 30, soundtrack = null, mix = null, hits = [] } = {}) {
   const x = pcm(file), tol = 3 / fps;
-  const on = onsets(x);
+  // the pulse: on the music stem when other tracks were mixed over it, else on the file itself
+  const stem = mix && soundtrack && mix.some((t) => t.file === soundtrack) ? soundtrack : null;
+  const music = stem ? pcm(stem) : x;
+  const on = onsets(music);
   let an = null;
-  try { an = analyze({ L: x, R: x, rate: RATE }); } catch { /* too short or no pulse */ }
+  try { an = analyze({ L: music, R: music, rate: RATE }); } catch { /* too short or no pulse */ }
   const grid = an && an.confidence >= 0.3 && on.length >= 4 ? fitGrid(on, 60 / an.bpm, an.beats[0]) : null;
+  if (grid && stem) grid.stem = stem;
   const marks = hits.length ? hits : on;
-  const out = { onsets: on.length, grid, fit: grid && { source: hits.length ? 'plan' : 'onsets', tolerance: +tol.toFixed(3), ...onGrid(grid, marks, tol) }, offset: null };
-  if (soundtrack) {
+  const out = { onsets: on.length, stem, grid, fit: grid && { source: hits.length ? 'plan' : 'onsets', tolerance: +tol.toFixed(3), ...onGrid(grid, marks, tol) }, offset: null };
+  const missing = (mix || []).filter((t) => !existsSync(t.file)).map((t) => t.file);
+  if (missing.length) out.offset = { missing };
+  else if (mix || soundtrack) {
     // as players that read the mp4 edit list hear it, and as the raw packets are (the encoder's priming included)
-    const plan = pcm(soundtrack, { secs: 20 }), played = lag(plan, x.subarray(0, plan.length)), raw = /\.(mp4|mov|m4a|m4v)$/i.test(file) ? lag(plan, pcm(file, { pre: ['-ignore_editlist', '1'], secs: 20 })) : played;
-    out.offset = { soundtrack, samples: played.samples, frames: +(played.samples / RATE * fps).toFixed(2), match: played.match, priming: raw.samples - played.samples };
+    const plan = mix ? mixPcm(mix, x.length / RATE, { secs: 20 }) : pcm(soundtrack, { secs: 20 }), played = lag(plan, x.subarray(0, plan.length)), raw = /\.(mp4|mov|m4a|m4v)$/i.test(file) ? lag(plan, pcm(file, { pre: ['-ignore_editlist', '1'], secs: 20 })) : played;
+    out.offset = { soundtrack: mix ? mix.map((t) => t.file) : soundtrack, mixed: !!mix, samples: played.samples, frames: +(played.samples / RATE * fps).toFixed(2), match: played.match, priming: raw.samples - played.samples };
   }
   return out;
 }
 
 export function syncReport(s, fps) {
-  const lines = [], fr = (ms) => (ms / 1000 * fps).toFixed(1);
-  if (!s.grid) lines.push('· beat grid: no steady pulse found in the sound (no music, or rubato) — hits not checked against a grid');
+  const lines = [], fr = (ms) => (ms / 1000 * fps).toFixed(1), stem = s.grid?.stem ? ` on the music stem ${basename(s.grid.stem)}` : '';
+  if (!s.grid) lines.push('· beat grid: no steady pulse found in the ' + (s.stem ? 'music stem' : 'sound') + ' (no music, or rubato) — hits not checked against a grid');
   else {
     const f = s.fit, pct = Math.round((f.beat / (f.hits || 1)) * 100), drift = Math.abs(s.grid.drift.ms) > 1000 / fps;
-    lines.push(`${pct < 60 && f.source === 'plan' ? '✗' : '·'} beat grid ${s.grid.bpm} bpm (least squares through ${s.grid.onsets} of ${s.grid.of} onsets, residual ${s.grid.residualMs} ms): ${f.beat} of ${f.hits} ${f.source === 'plan' ? 'planned hits and cuts' : 'onsets'} within 3 frames of a beat (${pct} %)${f.eighth ? `, ${f.eighth} on an eighth` : ''}${f.off.length && f.source === 'plan' ? `; off the grid: ${f.off.slice(0, 8).map((t) => t + 's').join(', ')}` : ''}`);
+    lines.push(`${pct < 60 && f.source === 'plan' ? '✗' : '·'} beat grid ${s.grid.bpm} bpm${stem} (least squares through ${s.grid.onsets} of ${s.grid.of} onsets, residual ${s.grid.residualMs} ms): ${f.beat} of ${f.hits} ${f.source === 'plan' ? 'planned hits and cuts' : 'onsets'} within 3 frames of a beat (${pct} %)${f.eighth ? `, ${f.eighth} on an eighth` : ''}${f.off.length && f.source === 'plan' ? `; off the grid: ${f.off.slice(0, 8).map((t) => t + 's').join(', ')}` : ''}`);
     lines.push(`${drift ? '✗' : '✓'} grid drift: worst 4 s window ${s.grid.drift.ms} ms (${fr(s.grid.drift.ms)} frames)${s.grid.drift.at != null ? ` from ${s.grid.drift.at}s` : ''}${drift ? ' — the pulse wanders off one steady tempo: a bent score (fm sound tempo stretches) or a track that drifts; keep cuts on FM.beat(n), not on a fixed bpm' : ''}`);
   }
   if (s.offset) {
     const o = s.offset, late = Math.abs(o.frames) > 0.5, ms = (o.samples / RATE * 1000).toFixed(1);
-    if (o.match < 0.5) lines.push(`· the sound does not match ${o.soundtrack} (correlation ${o.match}): rendered from another mix — run fm render again`);
-    else lines.push(`${late ? '✗' : '✓'} sound vs the planned soundtrack: ${o.samples} samples (${ms} ms, ${o.frames} frames) ${late ? `${o.samples > 0 ? 'late' : 'early'} — every hit is off by that much` : 'apart, as players hear it'}${o.priming ? `; the AAC encoder's ${o.priming} samples of priming (${(o.priming / RATE * fps).toFixed(2)} frames) are hidden by the file's edit list` : ''}`);
+    const what = o.mixed ? `the planned mix (${o.soundtrack.map((f) => basename(f)).join(' + ')})` : o.soundtrack;
+    if (o.missing) lines.push(`· sound vs the planned mix not checked: ${o.missing.join(', ')} no longer exist${o.missing.length > 1 ? '' : 's'}`);
+    else if (o.match < 0.5) lines.push(`· the sound does not match ${what} (correlation ${o.match}): rendered from another mix — run fm render again`);
+    else lines.push(`${late ? '✗' : '✓'} sound vs ${o.mixed ? what : 'the planned soundtrack'}: ${o.samples} samples (${ms} ms, ${o.frames} frames) ${late ? `${o.samples > 0 ? 'late' : 'early'} — every hit is off by that much` : 'apart, as players hear it'}${o.priming ? `; the AAC encoder's ${o.priming} samples of priming (${(o.priming / RATE * fps).toFixed(2)} frames) are hidden by the file's edit list` : ''}`);
   }
   return lines;
 }

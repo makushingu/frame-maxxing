@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { loudness } from './audio.js';
+import { level, loudness } from './audio.js';
 import { FmError, lastLine, readSource, run, writeSource } from './project.js';
 
 export const ENGINES = ['piper', 'openai', 'elevenlabs', 'cmd'];
@@ -101,7 +101,11 @@ export async function voiceCommand(text, dir = '.', flags = {}) {
     voice = await synth(engine, text, raw, flags);
     if (!existsSync(raw) || !statSync(raw).size) throw new FmError(`${engine} wrote no audio`);
     mkdirSync(dirname(out), { recursive: true });
-    run('ffmpeg', ['-v', 'error', '-y', '-i', raw, '-vn', '-af', `highpass=f=70,loudnorm=I=${LUFS}:TP=-1.5:LRA=11`, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', out], `ffmpeg could not read what ${engine} produced`);
+    // Measured, then levelled (gain, a gentle compressor, a limiter) and measured again: ffmpeg's one-pass loudnorm
+    // falls short on a clip this short with speech's peaks (an espeak line came out at -17 LUFS for a -14 target).
+    const clean = join(work, 'clean.wav');
+    run('ffmpeg', ['-v', 'error', '-y', '-i', raw, '-vn', '-af', 'highpass=f=70', '-ac', '1', '-ar', '48000', '-c:a', 'pcm_f32le', clean], `ffmpeg could not read what ${engine} produced`);
+    await level(clean, out, { lufs: LUFS, peak: -1.5, pre: ['acompressor=threshold=0.1:ratio=2.5:attack=8:release=150:knee=4'], codec: ['-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le'] });
   } finally { rmSync(work, { recursive: true, force: true }); }
   const duration = Math.round(Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).stdout) * 1000) / 1000;
   const lufs = loudness(out)?.lufs ?? null, file = relative(root, out);

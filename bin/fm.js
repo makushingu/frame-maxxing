@@ -237,7 +237,7 @@ async function main() {
 
     case 'qa': {
       // fm qa [dir|video] [--loop] [--lufs n]: checks the newest render of a project, or a given video file.
-      const { qa, renderScenes, report, sheet, sheetReport } = await import('../src/qa.js');
+      const { qa, renderScenes, renderTracks, report, sheet, sheetReport } = await import('../src/qa.js');
       const { soundPlan } = await import('../src/sync.js');
       let file = pos[0] || '.', sheetDir = null, scenes = null, plan = null;
       if (!/\.(mp4|mov|webm|gif)$/i.test(file)) {
@@ -247,7 +247,7 @@ async function main() {
         if (!vids.length) throw new FmError('nothing rendered yet — run `fm render` first, or pass a video file');
         file = vids.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
         scenes = renderScenes(project.om, file);
-        plan = soundPlan(project.root, project.om, scenes);
+        plan = soundPlan(project.root, project.om, scenes, renderTracks(project.om, file));
       }
       const r = qa(resolve(file), { loop: !!flags.loop, scenes, audioPlan: plan, ...(flags.lufs != null && flags.lufs !== true ? { lufs: Number(flags.lufs) } : {}) });
       if (flags.sheet) {

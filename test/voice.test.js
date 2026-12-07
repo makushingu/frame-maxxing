@@ -90,3 +90,43 @@ test('fm sound: without word timings the music ducks under the voice\'s own spee
   const w = readWav(join(dir, 'assets', 'sound.wav')), rms = (a, b) => { let e = 0; for (let i = Math.round(a * w.rate); i < Math.round(b * w.rate); i++) e += w.data[i] ** 2; return Math.sqrt(e / ((b - a) * w.rate)); };
   assert.ok(rms(1.4, 2.2) < 0.5 * rms(0.2, 0.8), `music under the speech ${rms(1.4, 2.2)} vs before ${rms(0.2, 0.8)}`);
 });
+
+// speech-like: syllable bursts with a high crest (peaks near full scale, a low average), as TTS engines write them
+const SPIKY = 'ffmpeg -v error -y -f lavfi -i "aevalsrc=\'0.95*sin(2*PI*180*t)*pow(sin(2*PI*2.5*t),8)*(0.4+0.6*pow(sin(2*PI*37*t),6))\':s=22050:d=4" -f wav {out}';
+
+test('fm voice: a peaky narration is levelled to -14 LUFS for real, its true peak under -1.5 dBTP', { skip: !HAS_FFMPEG && 'no ffmpeg' }, async () => {
+  const dir = film();
+  await voiceCommand('Peaky', dir, { cmd: SPIKY });
+  const { loudness } = await import('../src/audio.js');
+  const m = loudness(join(dir, 'assets', 'voice.wav'));
+  assert.ok(Math.abs(m.lufs + 14) <= 0.3 && m.peak <= -1.4, JSON.stringify(m));
+});
+
+const ESPEAK = spawnSync('espeak-ng', ['--version']).status === 0;
+test('fm voice: an espeak-ng line (a 21 dB crest) reaches -14 LUFS, where one-pass loudnorm left it at -17', { skip: (!HAS_FFMPEG || !ESPEAK) && 'no ffmpeg or espeak-ng' }, async () => {
+  const dir = film();
+  const r = await voiceCommand('Your coding agent now writes the film, the music, the voice and the captions.', dir, { engine: 'cmd', cmd: 'espeak-ng -v en-us -s 150 -w {out} {text}' });
+  const { loudness } = await import('../src/audio.js');
+  const m = loudness(join(dir, 'assets', 'voice.wav'));
+  assert.ok(Math.abs(m.lufs + 14) <= 0.3 && m.peak <= -1.4, `${r}\n${JSON.stringify(m)}`);
+});
+
+test('fm render + fm qa, narrated: the film is delivered at -14 LUFS, and qa holds it to the planned mix of bed and voice', { skip: (!findChrome() || !HAS_FFMPEG) && 'no Chrome or ffmpeg' }, async () => {
+  const dir = film(4);
+  await voiceCommand('Peaky', dir, { cmd: SPIKY, at: '0.25' });
+  const project = { root: dir, index: join(dir, 'index.html'), om: join(dir, '.fm') };
+  await sound(project, {});
+  const { render } = await import('../src/render.js');
+  const out = join(dir, 'out', 'film.mp4');
+  await render(project, { out });
+  const log = JSON.parse(readFileSync(join(dir, '.fm', 'renders.jsonl'), 'utf8').trim().split('\n').at(-1));
+  assert.deepEqual(log.tracks.map((t) => t.id).sort(), ['fm-sound', 'fm-voice']);
+  const { qa, renderScenes, renderTracks, report } = await import('../src/qa.js');
+  const { soundPlan } = await import('../src/sync.js');
+  const r = qa(out, { scenes: renderScenes(project.om, out), audioPlan: soundPlan(dir, project.om, null, renderTracks(project.om, out)) });
+  assert.ok(Math.abs(r.sound.lufs + 14) <= 0.5 && r.sound.peak <= -1, JSON.stringify(r.sound));
+  const text = report(r);
+  assert.match(text, /✓ loudness/);
+  assert.match(text, /✓ sound vs the planned mix \(sound\.wav \+ voice\.wav\)/);
+  assert.doesNotMatch(text, /does not match/);
+});
