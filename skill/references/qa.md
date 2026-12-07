@@ -37,7 +37,8 @@ Errors block the render. Warnings do not: fix them or report them as compromises
 | | `low-contrast` | warning | Below 4.5:1 (3:1 for large text): darken or lighten one side |
 | | `blank-frame` | warning | First or last frame is one flat colour: start in motion, end on the brand |
 | | `signature-covers` | warning | Keep one corner of the end frame clear, or pin `data-fm-signature="<corner>"` (`off` to disable) |
-| | reading time | warning | Each text must stay on screen long enough to read: lengthen the hold or cut words |
+| | reading time | warning | Each text must stay on screen long enough to read: lengthen the hold or cut words (captions: next row) |
+| Captions | `caption-short`, `caption-fast`, `caption-overlap` | warning | Cues ≥ 0.8 s, ≤ 20 chars/s (17 comfortable), one at a time: fewer words per cue, slower voice |
 | | 3-second hook | warning | Something meaningful must move within 3 s: open on the subject |
 | Music sync | `music-missing` | error | Put the track in `assets/music/` |
 | | `music-beats` | warning | No beat map yet: run `fm sound` |
@@ -45,7 +46,7 @@ Errors block the render. Warnings do not: fix them or report them as compromises
 | | `cut-off-beat` | warning | Scene cuts >tolerance from a beat: place them on `FM.beat(n)` / `FM.downbeat(n)` |
 | | `stale-sound` | warning | Soundtrack length differs from the film by >0.1 s: run `fm sound` |
 
-Escape hatches, for deliberate layouts only: `data-layout-allow-overflow`, `-overlap`, `-occlusion` on the element or an ancestor. Report each use.
+Escape hatches (deliberate layouts only, report each use): `data-layout-allow-overflow`, `-overlap`, `-occlusion` on the element or an ancestor.
 
 ## 2. `fm qa` — after rendering
 
@@ -76,8 +77,7 @@ Numbers find breakage, not badness.
 1. **Key frames:** `fm still <dir> --at 0,<mid>,<end>` plus the frame 0.3 s after every scene start (the settled state) and the last 0.5 s. Use `fm look <comment-id>` for a studio comment.
 2. **Every scene cut:** one frame just before and just after. Check for half-built states and overlaps.
 3. **Contact sheet:** `fm qa --sheet [fps]` (default 4 fps, 6×6 tiles). Look for identical neighbouring tiles (dead), repeated layouts (slides), a tile caught half-way.
-4. **Phone size:** view a sheet or still at about 360 px wide. If a text cannot be read there, it is too small.
-5. **Full resolution** for scale and fine type; sheets mislead about size.
+4. **Phone size, then full size:** a sheet or still at about 360 px wide (text unreadable there is too small); full resolution for scale and fine type.
 
 **Critique pass with fresh eyes.** Review the stills as a stranger, or give them to a reviewer who never saw your build notes. One line per question:
 
@@ -93,11 +93,11 @@ Numbers find breakage, not badness.
 
 Score each scene 1-5 (hook, clarity, motion, polish). Fix anything under 4, lowest first.
 
-**Fix and re-measure.** Fix one class of problem at a time. Then re-run `fm check`, re-render, re-run `fm qa`, and re-look at the touched frames and a few outside the fix (collateral damage). Stop when numbers pass and the critique has no open item. Craft fixes: [direction.md](direction.md).
+**Fix and re-measure.** One class of problem at a time; then `fm check`, render, `fm qa`, and re-look at the touched frames plus a few outside the fix. Stop when numbers pass and the critique has no open item. Craft fixes: [direction.md](direction.md).
 
 ## 4. Rule: measure, never claim unmeasured
 
-Every claim in the report cites a command output: loudness needs the LUFS line, "no pops" the `fm qa` line, "readable on a phone" the stills you viewed. Unmeasured goes under "Not checked". Never write "should be fine".
+Every claim cites a command output: the LUFS line, the `fm qa` line, the stills you viewed. Unmeasured goes under "Not checked"; never "should be fine".
 
 ## 5. Delivery report
 

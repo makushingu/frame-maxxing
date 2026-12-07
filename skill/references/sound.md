@@ -8,7 +8,7 @@ Read this when you place effects, mix music and voice, or check a film's audio b
 - `t` is the frame where the event is visible: the landing, the cut, the first frame of the title. Effects with a lead-in (`riser`, `reverse`, `whoosh`, `whip`) start before `t` and peak on it. 
 - Options: `gain` (multiplier), `pan` (-1 left, +1 right), `pitch` (multiplier), `note` (scale degree, for tuned effects), `dur` (seconds, for stretchable ones).
 - `fm sound` renders `assets/sound.wav` from music, hits and ducking; `fm render` re-runs it; `fm sound --off` silences. `fm sound --list` prints every effect with its description.
-- Custom effect: `fm sfx "soft glass whoosh" -o assets/sfx/glass.wav` designs one from words (about 35 designed effects: whoosh, riser, impact, sub-drop, click, pop, chime, glitch, typing, shutter, swipe, shimmer). Each take is auto-checked; `--seed n` gives another take; `--list` shows the vocabulary. Place the file with `<audio src="assets/sfx/glass.wav" data-start="2.4" data-volume="0.8"></audio>`. Also available: `data-duration`, `data-media-start`, `data-playback-rate`. Such files are not ducked: set `data-volume` by ear.
+- Custom effect: `fm sfx "soft glass whoosh" -o assets/sfx/glass.wav` designs one from words (about 35 designed effects: whoosh, riser, impact, sub-drop, click, pop, chime, glitch, typing, shutter, swipe, shimmer). Each take is auto-checked; `--seed n` gives another take; `--list` shows the vocabulary. Place the file with `<audio src="assets/sfx/glass.wav" data-start="2.4" data-volume="0.8"></audio>`. Also `data-duration`, `data-media-start`, `data-playback-rate`. Such files are not ducked; set `data-volume` by ear.
 
 ## When to hit, when not to
 
@@ -16,7 +16,7 @@ Read this when you place effects, mix music and voice, or check a film's audio b
 - Over a real track, at most one effect per cut, and about half the cuts get none. The beat is already the cut's sound.
 - Budget for a 20-40 s film: one `riser`/`reverse`, one `impact` or `stamp` on the hero, one `subdrop` under the final reveal or end card. A 90 s film can take about five structural hits.
 - Density: under 1.5 effects per second; never three distinct effects within 150 ms. If two events share a frame, keep the bigger.
-- Never repeat the same effect twice in a row without change. Thirty identical whooshes in 90 s turn from cool to irritating.
+- Never the same effect twice in a row unchanged: thirty identical whooshes irritate.
 - Match the material on screen (`paper`, `shutter`, `ding`); avoid game bleeps and notification tones unless it is a game.
 - Silence is a tool. Cut the music and effects 0.15-0.4 s before the hero moment; the hit after a gap sounds louder than any gain boost. Put the payoff hit into the pause, not on top of the previous sound.
 
@@ -78,8 +78,7 @@ Read this when you place effects, mix music and voice, or check a film's audio b
 
 - The music bed is levelled to -18 LUFS alone, effects are levelled against it, and the master is normalised to -14 LUFS with a limiter. Do not fight that with large gains; change `gain` by 0.1-0.3 steps.
 - Over a real track effects start -8 dB under it. Adjust with `FM.music({ sfx: dB })`: -4 to -6 for a sparse, quiet track, -10 to -12 for a dense, loud one.
-- Big hits duck the music automatically.
-- Narration: music is ducked about 10 dB under words, with the 1-4 kHz band carved further, and the bed sits about 12 LU under the voice. Supply the voice as `<audio id="fm-voice">` with `fm-cues` word timings. There is no text-to-speech command; the user provides the file. Effects run a little hotter under a voice, but keep them off the words: place hits in the pauses, or on the word's first frame only.
+- Narration: `fm voice "<text>" --engine piper|openai|elevenlabs|cmd [--at s]` writes `assets/voice.wav` (48 kHz mono, -14 LUFS), `voice.json` and `<audio id="fm-voice">`; a user's file goes in the same tag. Keys only from `$OPENAI_API_KEY`, `$ELEVENLABS_API_KEY` (`$PIPER_MODEL` for piper); `--cmd "tts {text} -o {out}"` runs any program without a shell. `fm sound` ducks the music ~10 dB under the speech (word timings from `fm captions`, else the voice's own level), carves 1-4 kHz, bed ~12 LU under the voice. Keep hits off the words: in the pauses, or on a word's first frame.
 - Low end: output is high-passed at 30 Hz. One owner of the sub at a time; under a loud kick or bass, set `subdrop` gain to 0.6.
 - Keep `sparkle`, `shutter`, `tick` (above 6 kHz) low: they vanish on laptops and sting on earbuds.
 - Targets: -14 LUFS, true peak at or under -1 dBTP, no unplanned silence (`fm qa` measures). Fix with `gain` and the `sfx` offset.

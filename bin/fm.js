@@ -26,6 +26,8 @@ const HELP = `framemaxxing ${VERSION} — films made by your coding agent, edite
   fm still <page|dir> [--at 0,2.5]      PNG key frames
   fm sound [dir] [--list] [--off] [--music <file>]   soundtrack from the score, track and FM.sfx hits
   fm sfx "<words>" [-o file] [--list] [--seed n] [--dur s] [--pitch st]   design one sound effect, every take checked
+  fm voice "<text>" [dir] [--engine piper|openai|elevenlabs|cmd] [--voice v] [--cmd "…{text}…{out}"] [--at s]   narration to assets/voice.wav; the music ducks under it
+  fm captions [dir] [--words f | --text "…" [--wav f | --dur s --from s]] [--style box|pop|karaoke]   word-timed captions drawn in the film
   fm beats <file|dir> [--plot] [--bars] tempo, bars and sections of a track
   fm samples [build]                    the real-instrument pack (~55 MB, CC0/CC-BY): status or build
   fm render [dir] [--format mp4|mov|webm|gif] [--fps n] [--blur n] [--transparent] [--silent]   export to out/
@@ -247,6 +249,14 @@ async function main() {
     case 'sfx': {
       const { sfxCommand } = await import('../src/sfx.js');
       return out(await sfxCommand(pos.join(' '), flags));
+    }
+    case 'voice': {
+      const { voiceCommand } = await import('../src/voice.js');
+      return out(await voiceCommand(pos[0], pos[1] || '.', flags));
+    }
+    case 'captions': {
+      const { captionsCommand } = await import('../src/captions.js');
+      return out(await captionsCommand(openProject(pos[0] || '.'), flags, (l) => process.stderr.write(l + '\n')));
     }
     case 'beats': {
       if (!pos[0]) throw new FmError('usage: fm beats <file|dir> [--plot [out.png]] [--at sec] [--json]');
