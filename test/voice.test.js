@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyVoice, argv, voiceCommand } from '../src/voice.js';
+import { applyVoice, argv, charWords, voiceCommand } from '../src/voice.js';
 import { findChrome } from '../src/browser.js';
 import { sound } from '../src/sound.js';
 import { HAS_FFMPEG } from './fixture-film.js';
@@ -129,4 +129,12 @@ test('fm render + fm qa, narrated: the film is delivered at -14 LUFS, and qa hol
   assert.match(text, /✓ loudness/);
   assert.match(text, /✓ sound vs the planned mix \(sound\.wav \+ voice\.wav\)/);
   assert.doesNotMatch(text, /does not match/);
+});
+
+test('charWords: ElevenLabs character times become words, from the first letter\'s start to the last\'s end', () => {
+  const t = 'Hi there, you.', ch = [...t], st = ch.map((_, i) => i * 0.1), en = ch.map((_, i) => i * 0.1 + 0.08);
+  assert.deepEqual(charWords({ characters: ch, character_start_times_seconds: st, character_end_times_seconds: en }),
+    [{ word: 'Hi', start: 0, end: 0.18 }, { word: 'there,', start: 0.3, end: 0.88 }, { word: 'you.', start: 1, end: 1.38 }]);
+  assert.equal(charWords(null), null);
+  assert.equal(charWords({ characters: ['a'], character_start_times_seconds: [], character_end_times_seconds: [] }), null);
 });

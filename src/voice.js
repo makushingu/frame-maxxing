@@ -2,7 +2,7 @@
 // mono at a speech loudness and declared as <audio id="fm-voice">; fm sound ducks the music under it. Keys come from the
 // environment only and are never printed.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { level, loudness } from './audio.js';
 import { FmError, lastLine, readSource, run, writeSource } from './project.js';
@@ -45,7 +45,21 @@ const key = (engine, name) => {
   return process.env[name];
 };
 
-// The engine's own audio into `raw`; returns the voice's name for voice.json.
+// Character times (ElevenLabs alignment) → [{ word, start, end }]: a word runs from its first letter's start to its last's end.
+export function charWords(a) {
+  const ch = a?.characters, s = a?.character_start_times_seconds, e = a?.character_end_times_seconds, out = [];
+  if (!Array.isArray(ch) || !Array.isArray(s) || !Array.isArray(e) || ch.length !== s.length || ch.length !== e.length) return null;
+  let cur = null;
+  ch.forEach((c, i) => {
+    if (/\s/.test(c)) { cur = null; return; }
+    if (!cur) out.push((cur = { word: c, start: s[i], end: e[i] }));
+    else { cur.word += c; cur.end = e[i]; }
+  });
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  return out.length ? out.map((w) => ({ word: w.word, start: r3(w.start), end: r3(Math.max(w.start, w.end)) })) : null;
+}
+
+// The engine's own audio into `raw`; returns the voice's name for voice.json (or { voice, words } when the engine timed the words).
 async function synth(engine, text, raw, o) {
   const opt = (k) => (typeof o[k] === 'string' ? o[k] : null);
   if (engine === 'piper') {
@@ -62,8 +76,14 @@ async function synth(engine, text, raw, o) {
   if (engine === 'elevenlabs') {
     const k = key(engine, 'ELEVENLABS_API_KEY'), voice = opt('voice') || process.env.ELEVENLABS_VOICE_ID;
     if (!voice) throw new FmError('elevenlabs needs --voice <voice id> (or $ELEVENLABS_VOICE_ID)');
-    await post(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, { 'xi-api-key': k }, { text, model_id: opt('model') || 'eleven_multilingual_v2' }, raw);
-    return voice;
+    // with-timestamps: the same audio plus each character's time, so captions get the words where they are said
+    const json = `${raw}.json`;
+    await post(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}/with-timestamps?output_format=mp3_44100_128`, { 'xi-api-key': k }, { text, model_id: opt('model') || 'eleven_multilingual_v2' }, json);
+    let j;
+    try { j = JSON.parse(readFileSync(json, 'utf8')); } catch { throw new FmError('api.elevenlabs.io answered something that is not JSON'); }
+    if (!j.audio_base64) throw new FmError('api.elevenlabs.io sent no audio');
+    writeFileSync(raw, Buffer.from(j.audio_base64, 'base64'));
+    return { voice, words: charWords(j.alignment) };
   }
   const cmd = opt('cmd');
   if (!cmd || !cmd.includes('{out}')) throw new FmError('--engine cmd needs --cmd "<program and arguments, with {out} and {text} or {textfile}>" (text on stdin when neither)');
@@ -95,10 +115,11 @@ export async function voiceCommand(text, dir = '.', flags = {}) {
   const isFilm = existsSync(join(root, 'index.html')), at = Number(flags.at) > 0 ? Number(flags.at) : 0;
   mkdirSync(join(root, '.fm'), { recursive: true });
   const work = mkdtempSync(join(root, '.fm', 'voice-'));
-  let voice;
+  let voice, words = null;
   try {
     const raw = join(work, 'raw');
     voice = await synth(engine, text, raw, flags);
+    if (voice && typeof voice === 'object') ({ voice, words } = voice);
     if (!existsSync(raw) || !statSync(raw).size) throw new FmError(`${engine} wrote no audio`);
     mkdirSync(dirname(out), { recursive: true });
     // Measured, then levelled (gain, a gentle compressor, a limiter) and measured again: ffmpeg's one-pass loudnorm
@@ -110,8 +131,8 @@ export async function voiceCommand(text, dir = '.', flags = {}) {
   const duration = Math.round(Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).stdout) * 1000) / 1000;
   const lufs = loudness(out)?.lufs ?? null, file = relative(root, out);
   const inside = !file.startsWith('..') && !/^[a-z]:|^\//i.test(file);
-  writeFileSync(join(root, 'voice.json'), JSON.stringify({ text, engine, voice: voice || null, file: inside ? file : out, at, duration, lufs }, null, 1));
-  const lines = [`voice    ${out}  ${duration.toFixed(2)}s · ${lufs != null ? `${lufs.toFixed(1)} LUFS` : 'silent'} mono 48 kHz · ${engine}${voice ? ` (${voice})` : ''}`];
+  writeFileSync(join(root, 'voice.json'), JSON.stringify({ text, engine, voice: voice || null, file: inside ? file : out, at, duration, lufs, ...(words ? { words } : {}) }, null, 1));
+  const lines = [`voice    ${out}  ${duration.toFixed(2)}s · ${lufs != null ? `${lufs.toFixed(1)} LUFS` : 'silent'} mono 48 kHz · ${engine}${voice ? ` (${voice})` : ''}${words ? ` · ${words.length} words timed by the engine` : ''}`];
   if (isFilm && inside) {
     const project = { root, index: join(root, 'index.html'), om: join(root, '.fm') }, { html, token } = readSource(project);
     const next = applyVoice(html, { src: file.split('\\').join('/'), start: at, duration });

@@ -155,3 +155,16 @@ test('FM.captions: word spans go next → now → past with the timeline time, a
     assert.equal(await f.evaluate(`FM.cue('two')`), 1.5, 'FM.cue reads the same words');
   } finally { await f.close(); }
 });
+
+test('fm captions: word times the engine returned (voice.json) are used as they are, placed at the voice\'s --at', { skip: !HAS_FFMPEG && 'no ffmpeg' }, async () => {
+  const p = film(), x = tones(SPANS, 5.4), wav = join(p.root, 'v.wav');
+  writeFileSync(wav, toWav({ n: x.length, L: x, R: x }));
+  const timed = split(TEXT).map((word, i) => ({ word, start: 0.3 + i * 0.3, end: 0.5 + i * 0.3 }));
+  writeFileSync(join(p.root, 'voice.json'), JSON.stringify({ text: TEXT, engine: 'elevenlabs', file: 'v.wav', at: 1, words: timed }));
+  const r = await captionsCommand(p, {});
+  assert.match(r, /timed by elevenlabs/);
+  const { words } = readCaptions(readSource(p).html);
+  assert.deepEqual(words.map((w) => [w.start, w.end]), timed.map((w) => [Math.round((w.start + 1) * 1000) / 1000, Math.round((w.end + 1) * 1000) / 1000]));
+  // another text than the one spoken: the engine's times do not apply, the text is aligned on the sound
+  assert.match(await captionsCommand(p, { text: 'Another line, said differently.' }), /aligned on 3 speech spans/);
+});

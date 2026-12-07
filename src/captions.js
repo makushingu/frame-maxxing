@@ -163,6 +163,10 @@ export async function captionsCommand(project, flags = {}, log = () => {}) {
   if (typeof flags.words === 'string') {
     words = readWords(readJson(resolve(flags.words))).map((w) => ({ ...w, start: r3(w.start + (from || 0)), end: r3(w.end + (from || 0)) }));
     how = `timings from ${flags.words}`;
+  } else if (vj?.words?.length && typeof flags.wav !== 'string' && (typeof flags.text !== 'string' || flags.text.trim() === String(vj.text).trim())) {
+    const at = from ?? (vj.at || 0); // the engine said where each word is: exact, no need to guess from the sound
+    words = vj.words.map((w) => ({ word: w.word, start: r3(w.start + at), end: r3(w.end + at) }));
+    how = `timed by ${vj.engine || 'the engine'} (voice.json)${at ? ` (placed at ${at}s)` : ''}`;
   } else if (text && num(flags.dur) > 0) {
     words = spread(split(text), from || 0, (from || 0) + num(flags.dur)).map((w) => ({ word: w.word, start: r3(w.start), end: r3(w.end) }));
     how = `spread by weight over ${num(flags.dur)}s — no audio, so the timings are estimates`;
