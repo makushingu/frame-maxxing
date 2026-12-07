@@ -124,6 +124,8 @@ function viaPipe(exe, flags) {
     let i;
     while ((i = buf.indexOf('\0')) >= 0) { const msg = buf.slice(0, i); buf = buf.slice(i + 1); if (msg) conn._message(msg); }
   });
+  // Windows: the browser (or a helper holding the pipe) can vanish without an 'exit' reaching us; a closed pipe is as final
+  for (const s of [fromChrome, toChrome]) s.on('close', () => { if (!conn.closed) conn._failAll(`Chrome closed the DevTools pipe${err ? `: ${err.trim().split('\n').pop()}` : ''}`); });
   toChrome.on('error', () => {});
   child.on('exit', (code) => conn._failAll(`Chrome exited (${code})${err ? `: ${err.trim().split('\n').pop()}` : ''}`));
   child.on('error', (e) => conn._failAll(`could not start Chrome: ${e.message}`));

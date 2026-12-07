@@ -9,7 +9,7 @@ import { renderComposed } from '../src/composed.js';
 import { DRUM_KITS } from '../src/composer.js';
 import { DRUMS } from '../src/score.js';
 
-const REF = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'framemaxxing', 'references');
+const REF = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill', 'references');
 const worlds = [...readFileSync(join(REF, 'music.md'), 'utf8').matchAll(/```abc\n([\s\S]*?)```/g)].map((m) => m[1]);
 const signal = readFileSync(join(REF, 'scores', 'signal.abc'), 'utf8');
 

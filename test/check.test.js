@@ -17,7 +17,7 @@ test('check (source): the mistakes that break a render are errors, clock and ran
   const { project, index } = makeFilm({
     sound: false,
     body: '<img src="assets/nope.png"><b data-var-text="ghost">x</b><i id="twice"></i><i id="twice"></i>',
-    script: 'FM.set("#box", { left: 200, duration: 1 }); const r = Math.random(); const d = Date.now();',
+    script: 'FM.timeline().to("#box", { left: 200, duration: 1 }); const r = Math.random(); const d = Date.now();',
   });
   writeFileSync(join(index, '..', 'draft.html'), '<div data-composition-id="draft" data-width="10" data-height="10"></div>');
   const found = checkSource(project);

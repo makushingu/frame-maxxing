@@ -232,7 +232,8 @@
     totalDuration() { return this.duration(); }
     pause() { return this; } paused() { return true; } play() { return this; } kill() { this.items = []; this._prepared = false; return this; }
     invalidate() { this._prepared = false; return this; }
-    getChildren() { return this.items.filter((i) => i.kind === 'tween'); }
+    // the GSAP shape fm check walks to find what moves at a given time
+    getChildren() { return this.items.filter((i) => i.kind === 'tween').map((i) => ({ startTime: () => i.start, totalDuration: () => i.end - i.start, timeScale: () => 1, targets: () => [i.target] })); }
   }
 
   FM.timeline = (vars) => new Timeline(vars);

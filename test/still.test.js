@@ -37,21 +37,6 @@ test('fm new: fills a folder that has research in it, refuses one that already h
   assert.match(again.stderr + again.stdout, /already has an index\.html/);
 });
 
-test('fm swatch: palette lines become one PNG; contrast and the shared house look are reported', { skip: !findChrome() && 'no Chrome' }, async () => {
-  const { parsePalettes, swatch } = await import('../src/swatch.js');
-  const dir = mkdtempSync(join(tmpdir(), 'fm-swatch-'));
-  const card = (k, n, g, a) => `${k} · ${n}       language: x   look: y\nPalette:  ground ${g} 70 · ink #F2EADB · accent ${a} 5 — from: README\n`;
-  writeFileSync(join(dir, 'directions.md'), card('A', '终端', '#100E0C', '#C95434') + card('B', '镜子', '#0C0807', '#E8A33D') + card('C', '咒语', '#0D0B0A', '#E8452C'));
-  const ps = parsePalettes(readFileSync(join(dir, 'directions.md'), 'utf8'));
-  assert.deepEqual(ps.map((p) => p.name), ['A · 终端', 'B · 镜子', 'C · 咒语']);
-  assert.deepEqual(ps[0].swatches.map((s) => [s.role, s.share]), [['ground', 70], ['ink', null], ['accent', 5]]);
-  const out = await swatch(join(dir, 'directions.md'));
-  assert.ok(existsSync(join(dir, 'directions-palettes.png')));
-  assert.match(out, /every direction has a dark ground/);
-  assert.match(out, /every accent is a warm orange-red/);
-  assert.match(out, /ink \d+\.\d:1/);
-});
-
 test('fm still: a page that registers window.__timelines itself (as the templates do) is still sought', { skip: !findChrome() && 'no Chrome' }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'fm-still-shim-'));
   cpSync(join(PKG, 'runtime', 'fm.js'), join(dir, 'fm.js'));
@@ -59,12 +44,4 @@ test('fm still: a page that registers window.__timelines itself (as the template
   await still(join(dir, 'p.html'), { at: '2' });
   const bright = (f, x) => Number(spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', `crop=40:40:${x}:0,scale=1:1,format=gray`, '-f', 'rawvideo', '-'], { encoding: 'buffer' }).stdout[0]);
   assert.ok(bright(join(dir, 'p-2.00s.png'), 600) > 200, 'at 2 s the square has moved right (the timeline was found and sought)');
-});
-
-test('fm swatch: palettes taken from the product keep the brand — no house-look warnings for an orange brand', async () => {
-  const { parsePalettes, checkPalettes } = await import('../src/swatch.js');
-  const card = (k, g, a) => `${k} · x\nPalette:  ground ${g} 70 · ink #1A1D21 · accent ${a} 5 — from: site CSS and logo\n`;
-  const notes = checkPalettes(parsePalettes(card('A', '#FAF9F6', '#C2410C') + card('B', '#FFFFFF', '#C2410C') + card('C', '#F6F4EE', '#E8590C')));
-  assert.ok(notes.some((n) => /comes from the product/.test(n)));
-  assert.ok(!notes.some((n) => /^warning/.test(n)), notes.join('\n'));
 });

@@ -14,11 +14,11 @@ const probe = (f, what) => spawnSync('ffprobe', ['-v', 'error', '-count_packets'
 const md5s = (f) => spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 'framemd5', '-'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => /^0,/.test(l)).map((l) => l.split(',').pop().trim());
 
 for (const video of ['extract', 'seek']) {
-  test(`fm render --engine om (video ${video}): frames, picture, footage and sound come out right`, { skip }, async () => {
+  test(`fm render (video ${video}): frames, picture, footage and sound come out right`, { skip }, async () => {
     const { project, dir } = makeFilm({});
     const out = join(mkdtempSync(join(tmpdir(), 'fm-out-')), 'film.mp4');
     const logs = [];
-    await render(project, { engine: 'fm', video, out, onLog: (l) => logs.push(l) });
+    await render(project, { video, out, onLog: (l) => logs.push(l) });
     assert.ok(existsSync(out));
     assert.equal(probe(out, 'nb_read_packets'), '60'); // 2 s at 30 fps
     assert.equal(probe(out, 'width'), '320');
@@ -37,40 +37,40 @@ for (const video of ['extract', 'seek']) {
   });
 }
 
-test('fm render --engine om: same source, same bytes of picture (twice in a row)', { skip }, async () => {
+test('fm render: same source, same bytes of picture (twice in a row)', { skip }, async () => {
   const { project } = makeFilm({ sound: false });
   const o = mkdtempSync(join(tmpdir(), 'fm-out-'));
-  await render(project, { engine: 'fm', out: join(o, 'a.mp4') });
-  await render(project, { engine: 'fm', out: join(o, 'b.mp4') });
+  await render(project, { out: join(o, 'a.mp4') });
+  await render(project, { out: join(o, 'b.mp4') });
   assert.deepEqual(md5s(join(o, 'a.mp4')), md5s(join(o, 'b.mp4')));
   assert.equal(md5s(join(o, 'a.mp4')).length, 60);
 });
 
-test('fm render --engine om --blur: still one output frame per frame', { skip }, async () => {
+test('fm render --blur: still one output frame per frame', { skip }, async () => {
   const { project } = makeFilm({ video: false, sound: false });
   const out = join(mkdtempSync(join(tmpdir(), 'fm-out-')), 'blur.mp4');
-  await render(project, { engine: 'fm', blur: 4, out });
+  await render(project, { blur: 4, out });
   assert.equal(probe(out, 'nb_read_packets'), '60');
   // a square moving 100 px/s is smeared over ~1.7 px per frame at a 180 degree shutter: the edge is no longer a hard step
   assert.ok(luma(out, 1.0, 140, 100, 4, 40) !== 0);
 });
 
-test('fm render --engine om: a page error stops the render with a message and delivers no file', { skip }, async () => {
+test('fm render: a page error stops the render with a message and delivers no file', { skip }, async () => {
   const { project } = makeFilm({ video: false, sound: false, script: 'const real = window.__timelines.film.seek; window.__timelines.film.seek = (t) => { real(t); if (t > 0.5) console.error("scene exploded"); };' });
   const out = join(mkdtempSync(join(tmpdir(), 'fm-out-')), 'bad.mp4');
-  await assert.rejects(async () => render(project, { engine: 'fm', out }), /scene exploded/);
+  await assert.rejects(async () => render(project, { out }), /scene exploded/);
   assert.equal(existsSync(out), false);
   // the escape hatch exists for the day a harmless console.error is not worth fixing
-  await render(project, { engine: 'fm', out, allowPageErrors: true });
+  await render(project, { out, allowPageErrors: true });
   assert.ok(existsSync(out));
 });
 
-test('fm render --engine om: a missing media file is an error, not a black frame', { skip }, async () => {
+test('fm render: a missing media file is an error, not a black frame', { skip }, async () => {
   const { project } = makeFilm({ body: '<video id="ghost" src="assets/nope.mp4" data-start="0" data-duration="1" muted></video>', sound: false });
-  await assert.rejects(async () => render(project, { engine: 'fm', out: join(mkdtempSync(join(tmpdir(), 'fm-out-')), 'x.mp4') }), /nope\.mp4/);
+  await assert.rejects(async () => render(project, { out: join(mkdtempSync(join(tmpdir(), 'fm-out-')), 'x.mp4') }), /nope\.mp4/);
 });
 
-test('fm render: mov, webm and gif come out with the right codec, size and frame count; HyperFrames is gone', { skip }, async () => {
+test('fm render: mov, webm and gif come out with the right codec, size and frame count', { skip }, async () => {
   const { project } = makeFilm({});
   const o = mkdtempSync(join(tmpdir(), 'fm-out-'));
   const want = { mov: ['prores', 'yuv422p10le', true], webm: ['vp9', 'yuv420p', true], gif: ['gif', 'bgra', false] };
@@ -84,8 +84,6 @@ test('fm render: mov, webm and gif come out with the right codec, size and frame
     assert.equal(hasAudio(out), sound, `${format} sound`);
     assert.ok(luma(out, 1.0, 100, 100, 40, 40) > 180, `${format}: the square is where it should be at 1 s`);
   }
-  await assert.rejects(async () => render(project, { engine: 'hyperframes' }), /HyperFrames renderer was removed/);
-  await assert.rejects(async () => render(project, { engine: 'nope' }), /--engine must be/);
   await assert.rejects(async () => render(project, { format: 'gif', blur: 4 }), /--blur works with/);
 });
 
@@ -105,13 +103,13 @@ test('fm render --transparent: ProRes 4444 / VP9 with real alpha, no sound; see-
   await assert.rejects(async () => render(project, { transparent: true, format: 'mp4' }), /needs a format with alpha/);
 });
 
-test('fm render --engine om --workers: several browsers give the same film, and the same run repeats exactly', { skip }, async () => {
+test('fm render --workers: several browsers give the same film, and the same run repeats exactly', { skip }, async () => {
   // a timeline that remembers what it was asked (the state a first-come worker would otherwise see differently)
   const { project } = makeFilm({ sound: false, script: 'let seen = 0; const real = window.__timelines.film.seek; window.__timelines.film.seek = (t) => { real(t); seen++; document.getElementById("t").textContent = "seen " + (t > 1 ? 1 : 0); };' });
   const o = mkdtempSync(join(tmpdir(), 'fm-out-'));
-  await render(project, { engine: 'fm', workers: 1, out: join(o, 'one.mp4') });
-  await render(project, { engine: 'fm', workers: 2, out: join(o, 'two-a.mp4') });
-  await render(project, { engine: 'fm', workers: 2, out: join(o, 'two-b.mp4') });
+  await render(project, { workers: 1, out: join(o, 'one.mp4') });
+  await render(project, { workers: 2, out: join(o, 'two-a.mp4') });
+  await render(project, { workers: 2, out: join(o, 'two-b.mp4') });
   assert.equal(probe(join(o, 'two-a.mp4'), 'nb_read_packets'), '60');
   assert.deepEqual(md5s(join(o, 'two-a.mp4')), md5s(join(o, 'two-b.mp4')), 'same workers, same bytes');
   for (const t of [0.0, 0.5, 1.0, 1.9]) {

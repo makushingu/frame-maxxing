@@ -90,8 +90,10 @@ test('engine: elements added later are bound too (data-var-src, data-var-text)',
 const sigAt = async (film, t) => { await film.seek(t); return film.evaluate(`(() => { const s = document.getElementById('fm-signature'), i = window.__fmEngine.signature();
   return { on: i.on, why: i.why || null, corner: i.shown && i.shown.corner, clear: i.shown && i.shown.clear, display: s ? s.style.display : null, opacity: s ? Number(s.style.opacity) : 0, text: s ? s.textContent : '' }; })()`); };
 
-test('engine: a film of 4 s or more ends with "Made with framemaxxing" in a free corner, faded in over its last 1.2 s', { skip }, async () => {
-  const { index } = makeFilm({ video: false, sound: false, duration: 6 });
+test('engine: the signature is opt-in; when on, a film of 4 s or more ends with "Made with framemaxxing" in a free corner, faded in over its last 1.2 s', { skip }, async () => {
+  const plain = await openFilm(makeFilm({ video: false, sound: false, duration: 6 }).index, {});
+  try { assert.equal((await sigAt(plain, 5.9)).on, false, 'off by default'); } finally { await plain.close(); }
+  const { index } = makeFilm({ video: false, sound: false, duration: 6, script: 'document.documentElement.setAttribute("data-fm-signature", "on");' });
   const film = await openFilm(index, {});
   try {
     assert.equal((await sigAt(film, 3)).display, null, 'nothing before its window');
@@ -107,7 +109,7 @@ test('engine: a film of 4 s or more ends with "Made with framemaxxing" in a free
 
 test('engine: the signature moves to a corner the film leaves free, and data-fm-signature pins or removes it', { skip }, async () => {
   const body = '<div style="position:absolute;right:4px;bottom:4px;font-size:14px">www.example.com</div>';
-  let film = await openFilm(makeFilm({ video: false, sound: false, duration: 6, body }).index, {});
+  let film = await openFilm(makeFilm({ video: false, sound: false, duration: 6, body, script: 'document.documentElement.setAttribute("data-fm-signature", "on");' }).index, {});
   try { const s = await sigAt(film, 5.9); assert.equal(s.corner, 'bottom-left'); assert.equal(s.clear, true); } finally { await film.close(); }
   film = await openFilm(makeFilm({ video: false, sound: false, duration: 6, script: 'document.getElementById("film").setAttribute("data-fm-signature", "top-left");' }).index, {});
   try { assert.equal((await sigAt(film, 5.9)).corner, 'top-left'); } finally { await film.close(); }
