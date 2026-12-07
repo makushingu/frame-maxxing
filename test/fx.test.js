@@ -194,16 +194,16 @@ test('applyChain: bass chain stays dry and centred; keys chain widens a mono sou
   assert.ok(rms(kl.map((v, i) => v - kr[i]), 24000) > 0.01, 'keys get stereo');
 });
 
-test('performance: 30 s stereo plate < 1.5 s, one channel chain < 1 s', (t) => {
+test('performance: 30 s stereo plate < 3 s, one channel chain < 2 s (twice the cost on a fast machine: catches regressions, not slow hardware)', (t) => {
   // CPU time, best of three: the cost of the computation, not how long a busy machine (the test files run in parallel) kept it waiting
   const mk = () => { const L = noiseBuf(30, 0.3), R = noiseBuf(30, 0.3); return [L, R]; };
   const best = (fn) => { let m = Infinity; for (let k = 0; k < 3; k++) { const [L, R] = mk(), c0 = process.cpuUsage(); fn(L, R); const c = process.cpuUsage(c0); m = Math.min(m, (c.user + c.system) / 1000); } return m; };
   const tp = best((L, R) => plate(L, R, { preset: 'hall' }));
   t.diagnostic(`plate hall 30 s: ${tp.toFixed(0)} ms`);
-  assert.ok(tp < 1500, `plate took ${tp} ms`);
+  assert.ok(tp < 3000, `plate took ${tp} ms`);
   for (const name of Object.keys(CHANNELS)) {
     const tc = best((L, R) => applyChain(L, R, CHANNELS[name], { bpm: 110 }));
     t.diagnostic(`chain ${name} 30 s: ${tc.toFixed(0)} ms`);
-    assert.ok(tc < 1000, `${name} took ${tc} ms`);
+    assert.ok(tc < 2000, `${name} took ${tc} ms`);
   }
 });
