@@ -48,7 +48,7 @@ function parse(argv) {
     if (a.startsWith('--')) {
       const eq = a.indexOf('='), k = a.slice(2, eq < 0 ? undefined : eq);
       if (eq >= 0) flags[k] = a.slice(eq + 1); // --note=a=b keeps "a=b"
-      else if (argv[i + 1] && !argv[i + 1].startsWith('--')) flags[k] = argv[++i];
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && !/^-[a-z]$/.test(argv[i + 1])) flags[k] = argv[++i]; // --blur-bg -o x: a switch, not "-o"; --db -35 still a value
       else flags[k] = true;
     } else if (/^-[a-z]$/.test(a) && argv[i + 1] !== undefined) flags[a.slice(1)] = argv[++i];
     else pos.push(a);
