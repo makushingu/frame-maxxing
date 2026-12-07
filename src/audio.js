@@ -2,10 +2,8 @@
 // processing as possible. One track that starts at 0 is wrapped as it is — no filter touches it, so the
 // film is exactly as loud as the file (a mix filter that averages its inputs would make it quieter).
 // Several tracks are placed with adelay/atrim/volume and summed without normalising.
-import { spawn, spawnSync } from 'node:child_process';
-import { FmError } from './project.js';
+import { FmError, run, runAsync } from './project.js';
 
-const ff = (args) => spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { encoding: 'utf8', maxBuffer: 64 << 20 });
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
 // Integrated loudness (LUFS), loudness range (LU) and true peak (dBTP) from what ebur128=peak=true prints at the end.
@@ -20,14 +18,12 @@ export function ebur128(log) {
 // The first audio stream's loudness; null when there is none (or it is silent).
 export function loudness(file) {
   if (!hasAudio(file)) return null;
-  const r = spawnSync('ffmpeg', ['-nostats', '-hide_banner', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true:framelog=verbose', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
-  if (r.status !== 0) throw new FmError(`could not measure the loudness of ${file}: ${(r.stderr || '').trim().split('\n').pop()}`);
-  return ebur128(r.stderr);
+  return ebur128(run('ffmpeg', ['-nostats', '-hide_banner', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true:framelog=verbose', '-f', 'null', '-'], `could not measure the loudness of ${file}`).stderr);
 }
 
-export const hasAudio = (file) => (spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout || '').trim() === 'audio';
+export const hasAudio = (file) => (run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file]).stdout || '').trim() === 'audio';
 
-const amixNormalizes = () => /normalize/.test(spawnSync('ffmpeg', ['-hide_banner', '-h', 'filter=amix'], { encoding: 'utf8' }).stdout || '');
+const amixNormalizes = () => /normalize/.test(run('ffmpeg', ['-hide_banner', '-h', 'filter=amix']).stdout || '');
 
 // How ffmpeg reads the tracks: the inputs and either the one stream as it is (mode 'direct') or a filter graph that
 // places and sums them (mode 'mix'). `first` is the input index of the first track.
@@ -52,33 +48,14 @@ function placeTracks(tracks, duration, first) {
   return { mode: 'mix', inputs, map: ['-filter_complex', graph, '-map', '[aout]'], length: r3(duration) };
 }
 
-// Writes `out` (video stream copied from `video`) and returns { mode: 'direct' | 'mix' | 'none', tracks }.
-export function muxAudio(video, tracks, out, { duration, bitrate = '256k' } = {}) {
-  tracks = tracks.filter((t) => t.file);
-  if (!tracks.length) {
-    const r = ff(['-i', video, '-map', '0:v', '-c:v', 'copy', '-t', String(duration), out]);
-    if (r.status !== 0) throw new FmError(`could not finish the video: ${r.stderr.trim().split('\n').pop()}`);
-    return { mode: 'none', tracks: 0 };
-  }
-  const t = placeTracks(tracks, duration, 1);
-  const r = ff(['-i', video, ...t.inputs, '-map', '0:v', ...t.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', bitrate, '-ar', '48000', '-t', String(t.length), out]);
-  if (r.status !== 0) throw new FmError(`could not put the sound under the picture: ${r.stderr.trim().split('\n').pop()}`);
-  return { mode: t.mode, tracks: tracks.length };
-}
-
 // The sound track on its own, encoded while the picture is still rendering (the renderer then only copies streams).
 // codec: ffmpeg audio codec arguments for the target container. Resolves to { mode, tracks } ('none' writes nothing).
 export function encodeAudio(tracks, out, { duration, codec = ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'], signal } = {}) {
   tracks = tracks.filter((t) => t.file);
   if (!tracks.length) return Promise.resolve({ mode: 'none', tracks: 0 });
   const t = placeTracks(tracks, duration, 0);
-  return new Promise((ok, fail) => {
-    const child = spawn('ffmpeg', ['-v', 'error', '-y', ...t.inputs, ...t.map, '-vn', ...codec, '-t', String(t.length), out], { stdio: ['ignore', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' });
-    let err = '';
-    child.stderr.on('data', (b) => { err += b; });
-    child.on('error', (e) => fail(new FmError(`could not start ffmpeg: ${e.message}`)));
-    child.on('close', (code) => (code === 0 ? ok({ mode: t.mode, tracks: tracks.length }) : fail(new FmError(`could not encode the sound: ${err.trim().split('\n').pop()}`))));
-  });
+  return runAsync('ffmpeg', ['-v', 'error', '-y', ...t.inputs, ...t.map, '-vn', ...codec, '-t', String(t.length), out], 'could not encode the sound', { signal, killSignal: 'SIGKILL' })
+    .then(() => ({ mode: t.mode, tracks: tracks.length }));
 }
 
 // After the mux: a single wrapped file must come out as loud as it went in (AAC moves it by hundredths of a dB).

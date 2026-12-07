@@ -1,20 +1,16 @@
-// The framemaxxing renderer: Chrome loads the film, we seek to each frame time, take a picture and
-// stream it into ffmpeg; the soundtrack is put under the picture as it is. Any page error, missing
-// frame or timeout stops the render with a non-zero exit — a film is never delivered from a run that
-// did not go clean.
-//
-// Speed comes from doing everything at once: all browsers start together, the sound is encoded while
-// the picture renders, and the work is dealt to the browsers in small runs of frames.
-import { spawn, spawnSync } from 'node:child_process';
+// The renderer: Chrome seeks each frame time, takes a picture and streams it into ffmpeg; the soundtrack goes under
+// the picture as it is. Any page error, missing frame or timeout fails the render: no film from a run that was not clean.
+// All browsers start together, the sound encodes while the picture renders, work is dealt in small runs of frames.
+import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkLoudness, encodeAudio, hasAudio } from './audio.js';
 import { openFilm } from './capture.js';
 import { cleanupOnInterrupt } from './cdp.js';
 import { extractClip } from './frames.js';
-import { FmError, readSource, readVariables } from './project.js';
+import { FmError, lastLine, readSource, readVariables, rootNumber, run } from './project.js';
 
 const PRE_ROLL = 2;
 const SHUTTER = 0.5; // 180 degrees: the shutter is open for half of each frame interval
@@ -67,24 +63,21 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
   const t0 = Date.now();
   const at = () => `+${((Date.now() - t0) / 1000).toFixed(1)}s`;
   const open = (log) => openFilm(project.index, { video, variables, paintWaits, shotFormat: shot, transparent, chromeArgs: software ? ['--disable-gpu-compositing', '--use-angle=swiftshader'] : [], ...(log ? { onLog } : {}) });
+  const closeAll = (list) => Promise.all(list.map((f) => f.close({ fast: true })));
   // every browser starts at once; extra ones (a film too short to share) are closed again below
-  const want = Math.max(1, Math.round(workers) || 1);
-  const opened = await Promise.allSettled(Array.from({ length: want }, (_, i) => open(i === 0)));
-  let films = opened.filter((r) => r.status === 'fulfilled').map((r) => r.value);
-  const failedOpen = opened.find((r) => r.status === 'rejected');
-  if (failedOpen) { await Promise.all(films.map((f) => f.close({ fast: true }))); throw failedOpen.reason; }
+  const openAll = async (n) => {
+    const opened = await Promise.allSettled(Array.from({ length: n }, (_, i) => open(i === 0)));
+    const ok = opened.filter((r) => r.status === 'fulfilled').map((r) => r.value), failed = opened.find((r) => r.status === 'rejected');
+    if (failed) { await closeAll(ok); throw failed.reason; }
+    return ok;
+  };
+  let films = await openAll(Math.max(1, Math.round(workers) || 1));
   // prepare(page): work that needs the loaded film before the first frame (fm render refreshes the soundtrack from
   // it). It returns true when it rewrote index.html; the browsers then load the new version.
   if (prepare) {
     let rewrote;
-    try { rewrote = await prepare(films[0]); } catch (e) { await Promise.all(films.map((f) => f.close({ fast: true }))); throw e; }
-    if (rewrote) {
-      await Promise.all(films.map((f) => f.close({ fast: true })));
-      const again = await Promise.allSettled(films.map((_, i) => open(i === 0)));
-      films = again.filter((r) => r.status === 'fulfilled').map((r) => r.value);
-      const failed = again.find((r) => r.status === 'rejected');
-      if (failed) { await Promise.all(films.map((f) => f.close({ fast: true }))); throw failed.reason; }
-    }
+    try { rewrote = await prepare(films[0]); } catch (e) { await closeAll(films); throw e; }
+    if (rewrote) { await closeAll(films); films = await openAll(films.length); }
   }
   const film = films[0];
   const sig = await film.evaluate('window.__fmEngine.signature()').catch(() => null);
@@ -129,8 +122,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     }
     for (const m of items) {
       const file = localPath(m.src, project.root);
-      if (m.tag === 'audio' && file) tracks.push({ file, start: m.start, duration: m.duration, mediaStart: m.mediaStart, rate: m.rate, volume: m.volume });
-      else if (m.tag === 'video' && !m.muted && file && hasAudio(file)) tracks.push({ file, start: m.start, duration: m.duration, mediaStart: m.mediaStart, rate: m.rate, volume: m.volume });
+      if (file && (m.tag === 'audio' || (m.tag === 'video' && !m.muted && hasAudio(file)))) tracks.push({ file, start: m.start, duration: m.duration, mediaStart: m.mediaStart, rate: m.rate, volume: m.volume });
     }
     for (const t of tracks) if (!existsSync(t.file)) throw new FmError(`audio ${t.file} does not exist`);
     // An overlay goes on top of an edit that already has the sound; a GIF has none.
@@ -156,24 +148,21 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     enc.stderr.on('data', (b) => { encErr += b; });
     const encoded = new Promise((ok, fail) => {
       enc.on('error', (e) => fail(new FmError(`could not start ffmpeg: ${e.message}`)));
-      enc.on('close', (code) => (code === 0 ? ok() : fail(new FmError(`ffmpeg stopped (${code}): ${encErr.trim().split('\n').pop()}`))));
+      enc.on('close', (code) => (code === 0 ? ok() : fail(new FmError(`ffmpeg stopped (${code}): ${lastLine(encErr)}`))));
     });
     encoded.catch(() => {}); // a render that stops early kills ffmpeg; that must not surface as an unhandled rejection
     enc.stdin.on('error', () => {}); // the close handler above reports why
 
+    const alive = () => { if (enc.exitCode != null) throw new FmError(`ffmpeg stopped early: ${lastLine(encErr)}`); };
     const write = async (buf) => {
-      if (enc.exitCode != null) throw new FmError(`ffmpeg stopped early: ${encErr.trim().split('\n').pop()}`);
-      // an encoder that dies while the pipe is full never drains: wake on its exit too, then report it
-      // both listeners go once either fires: a long render waits here every frame and must not pile them up
+      alive();
+      // an encoder that dies while the pipe is full never drains: wake on its exit too (both listeners go once either fires)
       if (!enc.stdin.write(buf)) await new Promise((ok) => { const done = () => { enc.stdin.off('drain', done); enc.off('close', done); ok(); }; enc.stdin.once('drain', done); enc.once('close', done); });
-      if (enc.exitCode != null) throw new FmError(`ffmpeg stopped early: ${encErr.trim().split('\n').pop()}`);
+      alive();
     };
-    // Work goes out in small runs of consecutive frames (chunk), dealt round-robin: a heavy scene is spread over all
-    // browsers, and because each browser always gets the same runs, a render repeats exactly (a first-come queue would
-    // give a browser different frames each time, and Chrome's painting remembers what it painted before).
-    // The encoder gets the frames in order.
-    // A browser that skipped frames first replays the timelines through them (no painting): what a timeline remembers is
-    // then what a render from frame 0 would have.
+    // Runs of `chunk` frames dealt round-robin: a heavy scene is spread over all browsers, and each browser always gets the
+    // same runs, so a render repeats exactly (Chrome's painting remembers what it painted before). The encoder gets the
+    // frames in order. A browser that skipped frames first replays the timelines through them without painting.
     const timesFor = (i) => Array.from({ length: N }, (_, k) => (N === 1 ? i / fps : Math.min(duration, Math.max(0, i / fps + (k / N - 0.5) * SHUTTER / fps))));
     const ready = new Map(); // frame -> its image(s), waiting for its turn
     let writeAt = 0, pumping = false, failed = null, wake = () => {};
@@ -234,19 +223,15 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     if (errors.length) onWarn(`${new Set(errors).size} page error(s) ignored (--allow-page-errors): ${[...new Set(errors)][0]}`);
 
     // Count the frames before anything else touches the picture: exactly one per frame time, or the render failed.
-    const probe = spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', picture], { encoding: 'utf8' });
+    const probe = run('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', picture]);
     const got = Number(/\d+/.exec(probe.stdout)?.[0]);
-    if (got !== frames) throw new FmError(`expected ${frames} frames, the picture has ${probe.stdout.trim() || 'none'}${probe.stderr ? ` (${probe.stderr.trim().split('\n').pop()})` : ''}`);
+    if (got !== frames) throw new FmError(`expected ${frames} frames, the picture has ${probe.stdout.trim() || 'none'}${probe.stderr ? ` (${lastLine(probe.stderr)})` : ''}`);
 
     const final = join(tmp, `film.${format}`);
     const mux = await sound;
     if (format === 'gif') makeGif(picture, final, fps);
     else if (mux.mode === 'none') copyFileSync(picture, final);
-    else {
-      // both streams are already encoded: the mux only copies them
-      const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', picture, '-i', soundFile, '-map', '0:v', '-map', '1:a', '-c', 'copy', ...(format === 'webm' ? [] : ['-movflags', '+faststart']), final], { encoding: 'utf8' });
-      if (r.status !== 0) throw new FmError(`could not put the sound under the picture: ${(r.stderr || '').trim().split('\n').pop()}`);
-    }
+    else run('ffmpeg', ['-v', 'error', '-y', '-i', picture, '-i', soundFile, '-map', '0:v', '-map', '1:a', '-c', 'copy', ...(format === 'webm' ? [] : ['-movflags', '+faststart']), final], 'could not put the sound under the picture'); // both streams already encoded
     if (mux.loudness) stats.loudness = mux.loudness;
     stats.audio = mux.mode;
     onLog(`muxed    ${at()}`);
@@ -262,12 +247,12 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     throw e;
   } finally {
     if (process.env.FM_CPU) { // measuring: CPU seconds of every browser process group and the encoder
-      const rows = spawnSync('ps', ['-Ao', 'pgid=,time=,comm='], { encoding: 'utf8' }).stdout.split('\n').map((l) => l.trim().split(/\s+/));
+      const rows = run('ps', ['-Ao', 'pgid=,time=,comm=']).stdout.split('\n').map((l) => l.trim().split(/\s+/));
       const sec = (t) => t.split(':').reduce((a, x) => a * 60 + Number(x), 0);
       const groups = new Set(films.map((f) => String(f.pid)));
       onLog(`cpu      browsers ${rows.filter((r) => groups.has(r[0])).reduce((a, r) => a + sec(r[1]), 0).toFixed(1)}s`);
     }
-    await Promise.all(films.map((f) => f.close({ fast: true })));
+    await closeAll(films);
     // Windows: a browser can hold files in tmp for a moment after close(); retry, and never let cleanup hide the real result
     try { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (err) { onWarn(`could not remove ${tmp}: ${err.code || err.message}`); }
     forgetTmp();
@@ -277,21 +262,18 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
 // Two passes: a palette made from this film's own colours, then the picture mapped onto it.
 function makeGif(picture, out, fps) {
   const palette = join(picture, '..', 'palette.png');
-  const a = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', picture, '-vf', 'palettegen=max_colors=256:stats_mode=diff', palette], { encoding: 'utf8' });
-  if (a.status !== 0) throw new FmError(`could not make the GIF palette: ${(a.stderr || '').trim().split('\n').pop()}`);
-  const b = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', picture, '-i', palette, '-lavfi', `fps=${Math.min(fps, 50)}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`, '-loop', '0', out], { encoding: 'utf8' });
-  if (b.status !== 0) throw new FmError(`could not write the GIF: ${(b.stderr || '').trim().split('\n').pop()}`);
+  run('ffmpeg', ['-v', 'error', '-y', '-i', picture, '-vf', 'palettegen=max_colors=256:stats_mode=diff', palette], 'could not make the GIF palette');
+  run('ffmpeg', ['-v', 'error', '-y', '-i', picture, '-i', palette, '-lavfi', `fps=${Math.min(fps, 50)}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`, '-loop', '0', out], 'could not write the GIF');
 }
 
 const ALPHA = ['mov', 'webm'];
 
-// The next free version. Nothing is written under the final name until the film is complete: the render goes to
-// <name>.part (claimed exclusively, so two renders started together never pick the same version) and is renamed at
-// the end. A render that dies leaves no zero-byte film behind (upstream huashu-motion issue #3).
+// The next free version. The render goes to <name>.part (claimed exclusively: two renders never pick the same version)
+// and is renamed once complete, so a render that dies leaves no half film behind.
 export function nextOutput(project, ext) {
   const dir = join(project.root, 'out');
   mkdirSync(dir, { recursive: true });
-  const base = project.root.split(sep).pop();
+  const base = basename(project.root);
   const top = Math.max(0, ...readdirSync(dir).map((f) => (f.startsWith(`${base}-v`) ? parseInt(f.slice(base.length + 2), 10) || 0 : 0)));
   for (let v = top + 1; ; v++) {
     const file = join(dir, `${base}-v${v}.${ext}`);
@@ -308,9 +290,7 @@ export async function render(project, { format, fps, out, transparent = false, b
   const { html } = readSource(project);
   // --out film.gif with no --format: the extension says it
   format = format || FORMATS.find((f) => out?.toLowerCase().endsWith('.' + f)) || (transparent ? 'mov' : 'mp4');
-  // Default to the frame rate the composition asks for (data-fps on the root), else 30.
-  const rootTag = /<[a-z][\w-]*\b[^>]*\sdata-composition-id\s*=[^>]*>/i.exec(html)?.[0] || '';
-  fps = Number(fps || /\sdata-fps\s*=\s*["']?(\d+)/.exec(rootTag)?.[1] || 30);
+  fps = Number(fps || rootNumber(html, 'fps') || 30); // the frame rate the root asks for, else 30
   if (!FORMATS.includes(format)) throw new FmError(`format must be one of ${FORMATS.join(', ')}`);
   if (transparent && !ALPHA.includes(format)) throw new FmError(`--transparent needs a format with alpha: ${ALPHA.join(' or ')} (${format} has none)`);
   if (![24, 25, 30, 50, 60].includes(Number(fps))) throw new FmError('fps must be 24, 25, 30, 50 or 60');
@@ -349,14 +329,13 @@ export async function render(project, { format, fps, out, transparent = false, b
 // Make sure an overlay really is see-through: an alpha pixel format, and a middle frame that is not opaque
 // everywhere (the usual mistake is a painted html/body/root background).
 function checkOverlay(target, switchVar, onWarn) {
-  const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 << 20 });
   const probe = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt:format=duration', '-of', 'json', target]);
   const info = JSON.parse(probe.stdout || '{}');
   const pix = info.streams?.[0]?.pix_fmt || '';
   // VP9 keeps alpha in a side stream that ffprobe reports as plain yuv420p; the encoder setting is the guarantee there
   if (!/\.webm$/i.test(target) && !/^(yuva|gbrap|rgba|bgra|argb|abgr|ya)/.test(pix)) throw new FmError(`${target} has no alpha channel (pixel format ${pix || 'unknown'})`);
   const mid = String((Number(info.format?.duration) || 0) / 2);
-  const a = spawnSync('ffmpeg', ['-v', 'error', ...(/\.webm$/i.test(target) ? ['-c:v', 'libvpx-vp9'] : []), '-ss', mid, '-i', target, '-vf', 'alphaextract,scale=96:-1', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 64 << 20 });
+  const a = run('ffmpeg', ['-v', 'error', ...(/\.webm$/i.test(target) ? ['-c:v', 'libvpx-vp9'] : []), '-ss', mid, '-i', target, '-vf', 'alphaextract,scale=96:-1', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], null, { encoding: 'buffer' });
   const px = a.stdout || Buffer.alloc(0);
   if (a.status === 0 && px.length && px.every((v) => v === 255)) {
     onWarn(`the overlay is opaque at ${Number(mid).toFixed(1)}s — give html, body and the root element a transparent background${switchVar ? '' : ' (or declare a boolean variable "transparent" that does it; --transparent sets it to true)'}`);

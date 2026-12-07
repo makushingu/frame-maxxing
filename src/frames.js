@@ -5,23 +5,19 @@
 // The images are named by presentation order (00000001.png …) and come with the exact timestamp of each,
 // so the page can pick "the frame a player would show at media time m", also for variable-frame-rate files.
 import { createHash } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { FmError, readJson } from './project.js';
-
-const sh = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 << 20 });
+import { FmError, readJson, run, runAsync } from './project.js';
 
 // Timestamps (seconds on the media timeline, first byte of the container = 0) and the facts that decide colour handling.
 export function probeVideo(file) {
-  const meta = sh('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,pix_fmt,color_space,color_transfer,color_primaries,r_frame_rate:format=start_time,duration', '-of', 'json', file]);
-  if (meta.status !== 0) throw new FmError(`cannot read video ${file}: ${(meta.stderr || '').trim().split('\n').pop()}`);
+  const meta = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,pix_fmt,color_space,color_transfer,color_primaries,r_frame_rate:format=start_time,duration', '-of', 'json', file], `cannot read video ${file}`);
   const j = JSON.parse(meta.stdout);
   const s = j.streams?.[0];
   if (!s) throw new FmError(`${file} has no video stream`);
   const start = Number(j.format?.start_time) || 0;
-  const pk = sh('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]);
+  const pk = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]);
   const pts = pk.stdout.split('\n').filter((l) => l.trim() !== '').map(Number).filter(Number.isFinite).map((n) => n - start).sort((a, b) => a - b);
   if (!pts.length) throw new FmError(`${file} has no video frames`);
   return { pts, start, width: s.width, height: s.height, codec: s.codec_name, pixFmt: s.pix_fmt, colorSpace: s.color_space, transfer: s.color_transfer, primaries: s.color_primaries, duration: Number(j.format?.duration) || null };
@@ -81,13 +77,7 @@ async function extract(file, { dir, pts, count, ext, format, matrix, first, onLo
   const enc = format === 'jpg' ? ['-c:v', 'mjpeg', '-q:v', '2', '-pix_fmt', 'yuvj444p', '-vf', `scale=in_color_matrix=${matrix}:out_color_matrix=bt601:in_range=tv:out_range=full:flags=accurate_rnd+full_chroma_int,format=yuvj444p`]
     : ['-c:v', 'png', '-compression_level', '1', '-vf', vf];
   const args = ['-v', 'error', '-y', '-ss', String(Math.max(0, pts[0] - 0.0005)), '-i', file, '-map', '0:v:0', '-fps_mode', 'passthrough', '-frames:v', String(count), ...enc, join(tmp, `%08d.${ext}`)];
-  await new Promise((ok, fail) => {
-    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    p.stderr.on('data', (b) => { err += b; });
-    p.on('error', (e) => fail(new FmError(`ffmpeg: ${e.message}`)));
-    p.on('close', (code) => (code === 0 ? ok() : fail(new FmError(`could not extract frames of ${file}: ${err.trim().split('\n').pop()}`))));
-  });
+  await runAsync('ffmpeg', args, `could not extract frames of ${file}`);
   const got = readdirSync(tmp).filter((n) => n.endsWith('.' + ext)).length;
   if (got !== count) throw new FmError(`extracting ${file}: expected ${count} frames, got ${got}`);
   writeFileSync(join(tmp, 'done'), JSON.stringify({ file, count, first, matrix }));

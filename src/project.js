@@ -1,5 +1,6 @@
-// A project is a folder whose index.html is a composition (docs/CONTRACT.md) — the only source of truth.
+// A project is a folder whose index.html is a composition (skill/references/contract.md) — the only source of truth.
 // Everything framemaxxing keeps on the side (history, inbox) lives in .fm/ and can be deleted safely.
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -9,6 +10,21 @@ export class FmError extends Error {
 }
 
 export const sha = (data) => createHash('sha256').update(data).digest('hex');
+
+// ffmpeg / ffprobe: `what` makes a non-zero exit an FmError carrying the tool's last line (encoding: 'buffer' for raw output)
+export const lastLine = (s) => String(s || '').trim().split('\n').pop();
+export function run(cmd, args, what = null, opts = {}) {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 30, ...opts });
+  if (what && r.status !== 0) throw new FmError(`${what}: ${lastLine(r.stderr) || r.error?.message || `exit ${r.status}`}`);
+  return r;
+}
+export const runAsync = (cmd, args, what, opts = {}) => new Promise((ok, fail) => {
+  const child = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], ...opts });
+  let err = '';
+  child.stderr.on('data', (b) => { err = (err + b).slice(-4000); });
+  child.on('error', (e) => fail(new FmError(`${what}: ${e.message}`)));
+  child.on('close', (code) => (code === 0 ? ok() : fail(new FmError(`${what}: ${lastLine(err) || `exit ${code}`}`))));
+});
 
 // A JSON file as people write it: UTF-8 with or without a BOM, or UTF-16 LE/BE with a BOM (Windows PowerShell `>`).
 export function readJson(file) {
@@ -26,6 +42,9 @@ export function openProject(dir = '.') {
   if (!existsSync(index)) throw new FmError(`no index.html in ${root} — run \`fm new <name>\` first`, 404);
   return { root, index, om: join(root, '.fm') };
 }
+
+// a number attribute of the composition root as written in the source (data-width, data-fps…), or null
+export const rootNumber = (html, name) => Number(new RegExp(`\\sdata-${name}\\s*=\\s*["']?(\\d+)`, 'i').exec(/<[a-z][\w-]*\b[^>]*\sdata-composition-id\s*=[^>]*>/i.exec(html)?.[0] || '')?.[1]) || null;
 
 export function readSource(project) {
   const html = readFileSync(project.index, 'utf8');

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findChrome, NO_CHROME } from './browser.js';
 import { launch, newPage } from './cdp.js';
-import { FmError } from './project.js';
+import { FmError, rootNumber } from './project.js';
 
 const ENGINE = join(dirname(fileURLToPath(import.meta.url)), '..', 'runtime', 'engine.js');
 
@@ -27,9 +27,7 @@ export async function openFilm(file, { chrome = findChrome(), transport = 'pipe'
     const base = `<base href="${pathToFileURL(dirname(file) + '/').href}">`;
     writeFileSync(target, /<head\b[^>]*>/i.test(html) ? html.replace(/<head\b[^>]*>/i, (m) => m + base) : /<!doctype[^>]*>/i.test(html) ? html.replace(/<!doctype[^>]*>/i, (m) => m + base) : base + html);
   }
-  const root = /<[a-z][\w-]*\b[^>]*\sdata-composition-id\s*=[^>]*>/i.exec(html)?.[0] || '';
-  const dim = (n, d) => Number(new RegExp(`data-${n}\\s*=\\s*["']?(\\d+)`, 'i').exec(root)?.[1]) || d;
-  const [width, height] = size || [dim('width', 1920), dim('height', 1080)];
+  const [width, height] = size || [rootNumber(html, 'width') || 1920, rootNumber(html, 'height') || 1080];
 
   let conn;
   try { conn = await launch(chrome, { transport, args: [`--window-size=${width},${height}`, ...chromeArgs] }); } catch (e) { if (scratch) rmSync(scratch, { recursive: true, force: true }); throw e; }

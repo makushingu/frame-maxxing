@@ -3,17 +3,15 @@
 // (stretches where nothing moves), hard cuts and how they match the film's scene labels, luminance
 // flashes, black stretches, whether the last frame matches the first (loops), the motion curve per
 // second, and the sound: EBU R128 loudness, true peak, loudness range and silent gaps.
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ebur128 } from './audio.js';
-import { FmError } from './project.js';
+import { FmError, run } from './project.js';
 
 const W = 96, H = 54;
 
 function probe(file) {
-  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,r_frame_rate,avg_frame_rate,width,height:format=duration', '-of', 'json', file], { encoding: 'utf8' });
-  if (r.status !== 0) throw new FmError(`cannot read ${file}: ${(r.stderr || '').trim()}`);
+  const r = run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,r_frame_rate,avg_frame_rate,width,height:format=duration', '-of', 'json', file], `cannot read ${file}`);
   const j = JSON.parse(r.stdout), s = j.streams.find((x) => x.codec_type === 'video');
   if (!s) throw new FmError(`${file} has no video stream`);
   const rate = (x) => { const [n, d] = String(x).split('/').map(Number); return n && d ? n / d : 0; };
@@ -21,8 +19,7 @@ function probe(file) {
 }
 
 function frames(file) {
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new FmError(`ffmpeg could not decode ${file}: ${String(r.stderr || '').trim().split('\n').pop()}`);
+  const r = run('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], `ffmpeg could not decode ${file}`, { encoding: 'buffer' });
   const size = W * H, out = [];
   for (let i = 0; i + size <= r.stdout.length; i += size) out.push(r.stdout.subarray(i, i + size));
   if (!out.length) throw new FmError(`no frame could be decoded from ${file}`);
@@ -31,9 +28,8 @@ function frames(file) {
 
 // One more pass for what ffmpeg's own filters measure: black stretches, and on the sound loudness and silences.
 function measure(file, audio) {
-  const r = spawnSync('ffmpeg', ['-nostats', '-hide_banner', '-i', file, '-map', '0:v:0', '-vf', 'scale=192:-2,blackdetect=d=0.5:pix_th=0.1',
-    ...(audio ? ['-map', '0:a:0', '-af', `ebur128=peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5`] : []), '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
-  if (r.status !== 0) throw new FmError(`ffmpeg could not measure ${file}: ${(r.stderr || '').trim().split('\n').pop()}`);
+  const r = run('ffmpeg', ['-nostats', '-hide_banner', '-i', file, '-map', '0:v:0', '-vf', 'scale=192:-2,blackdetect=d=0.5:pix_th=0.1',
+    ...(audio ? ['-map', '0:a:0', '-af', `ebur128=peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5`] : []), '-f', 'null', '-'], `ffmpeg could not measure ${file}`);
   const span = (re) => [...r.stderr.matchAll(re)].map((m) => ({ from: +Number(m[1]).toFixed(2), to: +Number(m[2]).toFixed(2), seconds: +(m[2] - m[1]).toFixed(2) }));
   const silences = [];
   for (const m of r.stderr.matchAll(/silence_(start|end): (-?[\d.]+)/g)) {
@@ -185,8 +181,7 @@ export function sheet(file, outDir, { fps = 4, cols = 6, rows = 6, width = 384 }
   const p = probe(file), per = cols * rows, stem = basename(file).replace(/\.[^.]+$/, '');
   mkdirSync(outDir, { recursive: true });
   for (const f of readdirSync(outDir)) if (f.startsWith(`${stem}-sheet`)) unlinkSync(join(outDir, f));
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-vf', `fps=${fps},scale=${width}:-2,tile=${cols}x${rows}`, join(outDir, `${stem}-sheet%d.jpg`)]);
-  if (r.status !== 0) throw new FmError(`ffmpeg could not tile ${file}`);
+  run('ffmpeg', ['-v', 'error', '-y', '-i', file, '-vf', `fps=${fps},scale=${width}:-2,tile=${cols}x${rows}`, join(outDir, `${stem}-sheet%d.jpg`)], `ffmpeg could not tile ${file}`);
   const files = readdirSync(outDir).filter((f) => f.startsWith(`${stem}-sheet`)).sort((a, b) => parseInt(a.split('sheet').pop(), 10) - parseInt(b.split('sheet').pop(), 10)).map((f) => join(outDir, f));
   return { files, fps, cols, rows, sheets: files.map((f, i) => ({ file: f, from: i * per / fps, to: Math.min(p.duration, (i + 1) * per / fps) })) };
 }
