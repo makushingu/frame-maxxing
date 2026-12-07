@@ -51,7 +51,7 @@ Each step produces something cheap to check before the next, more expensive one.
 6. **Sound.** Write the score (music.md) or attach the track (`fm sound --music <file>`); declare hits with `FM.sfx(name, t)` on the same line as the motion they sit on (sound.md). Run `fm sound` and read its report: marks fitted, tempo bends under 8 %, energy rising to the peak, soundprint not a repeat.
    **Gate:** the report has no warning you did not accept.
 
-7. **Render.** `fm render <dir>`.
+7. **Render.** `fm verify <dir>` (exit 1 = a frame depends on history, the clock or the browser; qa.md), then `fm render <dir>` (a killed render resumes).
 
 8. **Measure.** `fm qa <dir> --sheet` and look at the sheets (qa.md). Run the critique pass with fresh eyes, or hand the stills, the brief and the qa.md checklist to a reviewer who never saw the build. Fix the worst three problems, re-render, re-measure. One fix round per review.
    **Gate:** no pops or flashes, loudness -14 LUFS ±1 and true peak ≤ -1 dBTP, cuts match the plan, every remaining issue explained.

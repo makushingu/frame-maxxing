@@ -29,6 +29,7 @@ const HELP = `framemaxxing ${VERSION} — films made by your coding agent, edite
   fm beats <file|dir> [--plot] [--bars] tempo, bars and sections of a track
   fm samples [build]                    the real-instrument pack (~55 MB, CC0/CC-BY): status or build
   fm render [dir] [--format mp4|mov|webm|gif] [--fps n] [--blur n] [--transparent] [--silent]   export to out/
+  fm verify [dir] [--frames n] [--json]   determinism proof: sampled frames in order, shuffled, after a reload, in a 2nd browser
   fm qa [dir|video] [--sheet [fps]] [--loop] [--lufs -14] [--json]   measure a render: cuts vs plan, flashes, black, loudness, silences
   fm doctor                             check Node, FFmpeg and Chrome
 
@@ -218,6 +219,14 @@ async function main() {
       const found = await check(project, { page: !flags.source, samples: flags.samples ? Number(flags.samples) : 24, ...(Number(flags['read-rate']) > 0 ? { readRate: Number(flags['read-rate']) } : {}), onLog: (l) => process.stderr.write(l + '\n') });
       if (found.some((f) => f.level === 'error')) process.exitCode = 1;
       return out(flags.json ? found : report(found, { root: project.root }));
+    }
+
+    case 'verify': {
+      const { verify, report } = await import('../src/verify.js');
+      const project = openProject(pos[0] || '.');
+      const r = await verify(project, Number(flags.frames) > 0 ? { frames: Number(flags.frames) } : {});
+      if (!r.ok) process.exitCode = 1;
+      return out(flags.json ? r : report(r, { root: project.root }));
     }
 
     case 'qa': {

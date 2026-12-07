@@ -1,6 +1,6 @@
 # QA
 
-Read before rendering (`fm check`), after rendering (`fm qa`), and when writing the delivery report.
+Read before rendering (`fm check`, `fm verify`), after rendering (`fm qa`), and when writing the delivery report.
 
 ## 1. `fm check` — before rendering
 
@@ -47,7 +47,15 @@ Errors block the render. Warnings do not: fix them or report them as compromises
 
 Escape hatches, for deliberate layouts only: `data-layout-allow-overflow`, `-overlap`, `-occlusion` on the element or an ancestor. Report each use.
 
-## 2. `fm qa` — after rendering
+## 2. `fm verify` — every frame a function of time
+
+`fm verify [dir] [--frames n]`: n frames (default 12) plus either side of each cut, rendered in order, shuffled, after a reload and in a second browser, must match (±2 levels). Else exit 1, with each frame's time, max and mean delta, and `.fm/verify/` pictures (in order, the pass, the diff).
+
+Shuffled fails: a frame depends on the one before (a `to` starting from another tween, a stateful callback). Reload or second browser fails: `Math.random`, the clock, an image or font still loading, drawing outside `FM.clock`.
+
+`fm render` keeps ~10 s segments (SHA-256 each) in `.fm/render/<key>/` until delivery: re-run after a kill, it redoes only missing or damaged ones. A browser stuck 60 s or crashed is restarted, its frames retried twice, then the render fails naming the frame.
+
+## 3. `fm qa` — after rendering
 
 Run `fm qa <dir|video> --sheet`; add `--loop` for loops. It decodes at 96×54 gray.
 
@@ -69,37 +77,33 @@ Run `fm qa <dir|video> --sheet`; add `--loop` for loops. It decodes at 96×54 gr
 
 Copy the exact lines into the report.
 
-## 3. Looking yourself
+## 4. Looking yourself
 
 Numbers find breakage, not badness.
 
-1. **Key frames:** `fm still <dir> --at 0,<mid>,<end>` plus the frame 0.3 s after every scene start (the settled state) and the last 0.5 s. Use `fm look <comment-id>` for a studio comment.
-2. **Every scene cut:** one frame just before and just after. Check for half-built states and overlaps.
-3. **Contact sheet:** `fm qa --sheet [fps]` (default 4 fps, 6×6 tiles). Look for identical neighbouring tiles (dead), repeated layouts (slides), a tile caught half-way.
-4. **Phone size:** view a sheet or still at about 360 px wide. If a text cannot be read there, it is too small.
-5. **Full resolution** for scale and fine type; sheets mislead about size.
+1. **Key frames:** `fm still <dir> --at 0,<mid>,<end>`, 0.3 s after every scene start, the last 0.5 s; `fm look <comment-id>` for a comment.
+2. **Every cut:** just before and after: half-built states, overlaps.
+3. **Contact sheet:** `fm qa --sheet [fps]` (4 fps, 6×6 tiles): identical neighbours (dead), repeated layouts (slides), a tile caught half-way.
+4. **Phone size:** about 360 px wide; text unreadable there is too small. **Full resolution** for scale and fine type.
 
-**Critique pass with fresh eyes.** Review the stills as a stranger, or give them to a reviewer who never saw your build notes. One line per question:
+**Critique pass with fresh eyes**, as a stranger or by a reviewer who never saw your notes. One line each:
 
-- Does frame 0 hook, and does it work as a poster?
-- Is every text readable at phone size and long enough to read?
-- Is the product real (captures, logo file), not drawn?
-- Does each move have a purpose? Cut decoration.
-- Is there an energy contour: slow, build, peak, release? Or one speed throughout?
-- Does sound land on events: hits on reveals, silence before the payoff, loudest moment on it?
-- Does the end hold long enough to read the final frame and call to action?
-- Is brand consistent: palette, type, logo, voice?
-- Any template residue ("Acme", lorem, debug labels)?
+- Frame 0 hooks and works as a poster? Every text readable at phone size, long enough?
+- Product real (captures, logo file), not drawn? Each move has a purpose?
+- Energy contour (slow, build, peak, release), not one speed?
+- Hits on reveals, silence before the payoff?
+- End holds long enough? Brand consistent (palette, type, logo, voice)?
+- Template residue ("Acme", lorem, debug labels)?
 
-Score each scene 1-5 (hook, clarity, motion, polish). Fix anything under 4, lowest first.
+Score each scene 1-5 (hook, clarity, motion, polish); fix anything under 4, lowest first.
 
-**Fix and re-measure.** Fix one class of problem at a time. Then re-run `fm check`, re-render, re-run `fm qa`, and re-look at the touched frames and a few outside the fix (collateral damage). Stop when numbers pass and the critique has no open item. Craft fixes: [direction.md](direction.md).
+**Fix and re-measure** one class of problem at a time: `fm check`, render, `fm qa`, re-look at the touched frames and a few others. Stop when numbers pass and the critique is closed. Craft fixes: [direction.md](direction.md).
 
-## 4. Rule: measure, never claim unmeasured
+## 5. Rule: measure, never claim unmeasured
 
-Every claim in the report cites a command output: loudness needs the LUFS line, "no pops" the `fm qa` line, "readable on a phone" the stills you viewed. Unmeasured goes under "Not checked". Never write "should be fine".
+Every claim cites a command output: loudness the LUFS line, "no pops" the `fm qa` line, "readable on a phone" the stills you viewed. Unmeasured goes under "Not checked"; never "should be fine".
 
-## 5. Delivery report
+## 6. Delivery report
 
 ```
 # Delivery: <film title>
@@ -110,8 +114,8 @@ Scenes:    <n>
 
 Measured
 - fm check: <N errors, N warnings> — <remaining warnings and why accepted>
-- fm qa: <paste each line: pops, still stretches, cuts / average shot,
-          motion per second + contrast, opening, frame 0, loop>
+- fm verify: <deterministic, or the frames that differ and why>
+- fm qa: <each line: pops, stills, cuts, motion, opening, frame 0, loop>
 - Loudness: <integrated LUFS, true peak dBTP>
 - Flashes / black / frozen / silence: <result>
 - Render vs plan cuts: <result>
@@ -121,9 +125,9 @@ Not checked
 - <e.g. playback on a real phone>
 
 Known compromises
-- <synthesized music, layout-allow escapes, rebuilt UI and its capture, warnings left>
+- <synthesized music, layout escapes, rebuilt UI, warnings left>
 
 Next steps
-- Open the studio: <link> to comment on any frame; fm look <comment-id> shows it.
+- Studio: <link>
 ```
 
