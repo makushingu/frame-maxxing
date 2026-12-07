@@ -65,7 +65,7 @@ What a person may want to change without you: titles, numbers, colours, holds, d
 | `seek`, `time`, `progress`, `duration` | used by the engine |
 
 - Targets: selector, element, NodeList/array, or a plain object (`{ v: 0 }` for counters).
-- Properties: `x` `y` `xPercent` `yPercent` `rotation` `skewX` `skewY` `scale` `scaleX` `scaleY` (composed into one `transform`), `opacity`, `autoAlpha`, any CSS property (camelCase), CSS variables (`'--glow'`), colours (hex, rgb[a]), `attr: { d, r, x }`, relative `'+=40'`.
+- Properties: `x` `y` `xPercent` `yPercent` `rotation` `skewX` `skewY` `scale` `scaleX` `scaleY` (composed into one `transform`), `opacity`, `autoAlpha`, any CSS property (camelCase), CSS variables (`'--glow'`), colours (hex, rgb[a], hsl, names), `attr: { d, r, x }`, relative `'+=40'`.
 - Positions: `2`, `'+=.5'` (after the end), `'-=.2'`, `'<'` / `'<.2'` (previous start), `'>'` / `'>-.1'` (previous end), `'label'`, `'label+=.3'`.
 - Vars: `duration`, `ease`, `delay`, `stagger` (number or `{ each | amount, from: 'start' | 'center' | 'end' | index }`), `repeat` (finite; `-1` is refused), `yoyo`, `repeatDelay`, `immediateRender`, `onUpdate`, `onStart`, `onComplete`.
 - Eases: `none`/`linear`, `power1`–`power4` (`quad` `cubic` `quart` `quint`), `sine`, `expo`, `circ`, `back(s)`, `elastic(a, p)`, `bounce`, each `.in` / `.out` / `.inOut`; `steps(n)`; a function; `FM.spring(bounce)` (0 = no overshoot, 0.1 subtle, 0.3 playful; duration = settle time).

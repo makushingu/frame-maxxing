@@ -46,13 +46,22 @@
   // ---------- values ----------
   const TRANSFORM = { x: 0, y: 0, xPercent: 0, yPercent: 0, rotation: 0, rotate: 0, skewX: 0, skewY: 0, scale: 1, scaleX: 1, scaleY: 1 };
   const UNITLESS = /^(opacity|autoAlpha|zIndex|fontWeight|lineHeight|flexGrow|flexShrink|order|scale.*|--.*)$/;
-  const SKIP = new Set(['duration', 'ease', 'delay', 'stagger', 'onUpdate', 'onStart', 'onComplete', 'repeat', 'yoyo', 'repeatDelay', 'immediateRender', 'overwrite', 'attr', 'id', 'data']);
+  const CALLBACKS = ['onStart', 'onUpdate', 'onComplete'];
+  const SKIP = new Set(['duration', 'ease', 'delay', 'stagger', 'repeat', 'yoyo', 'repeatDelay', 'immediateRender', 'overwrite', 'attr', 'id', 'data', 'paused', 'lazy', 'force3D', 'callbackScope',
+    ...CALLBACKS, ...CALLBACKS.map((c) => c + 'Params')]);
   const isEl = (t) => t && typeof t === 'object' && t.nodeType === 1;
-  const kebab = (p) => (p.startsWith('--') ? p : p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
 
+  let ctx2d;
+  // named and hsl() colours, normalised by the browser's own parser
+  function cssColor(v) {
+    if (!/^(hsla?\(.*\)|[a-z]+)$/i.test(v) || /^(none|auto|inherit|initial|unset|currentcolor)$/i.test(v) || typeof document === 'undefined' || !document.createElement) return null;
+    ctx2d = ctx2d || document.createElement('canvas').getContext('2d');
+    ctx2d.fillStyle = '#010203'; ctx2d.fillStyle = v;
+    return ctx2d.fillStyle === '#010203' ? null : parseColor(ctx2d.fillStyle);
+  }
   function parseColor(v) {
     if (typeof v !== 'string') return null;
-    let m = /^#([\da-f]{3,8})$/i.exec(v.trim());
+    let m = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.exec(v.trim());
     if (m) {
       let h = m[1];
       if (h.length <= 4) h = [...h].map((c) => c + c).join('');
@@ -60,8 +69,8 @@
       return [n(0), n(2), n(4), h.length === 8 ? n(6) / 255 : 1];
     }
     m = /^rgba?\(([^)]+)\)$/i.exec(v.trim());
-    if (m) { const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat); return [p[0], p[1], p[2], p[3] == null ? 1 : p[3]]; }
-    return null;
+    if (m) { const p = m[1].split(/[\s,/]+/).filter(Boolean); return [...p.slice(0, 3).map(parseFloat), p[3] == null ? 1 : parseFloat(p[3]) / (/%$/.test(p[3]) ? 100 : 1)]; }
+    return cssColor(v.trim());
   }
   // a value as { n: number[] , unit } or { c: rgba }; strings like "+=40" are relative
   function parse(v) {
@@ -81,7 +90,18 @@
 
   // ---------- reading and writing a property ----------
   const state = new WeakMap(); // element -> transform components
-  function tf(el) { let s = state.get(el); if (!s) state.set(el, (s = { ...TRANSFORM })); return s; }
+  // an element's transform starts from what its CSS says (a centring translate(-50%, -50%) is kept, as px)
+  function tf(el) {
+    let s = state.get(el);
+    if (s) return s;
+    state.set(el, (s = { ...TRANSFORM }));
+    const css = getComputedStyle(el).transform, m = css && css !== 'none' ? new DOMMatrixReadOnly(css) : null;
+    if (m && m.is2D) {
+      const sx = Math.hypot(m.a, m.b), r = Math.atan2(m.b, m.a), u = Math.cos(r) * m.c + Math.sin(r) * m.d, sy = Math.cos(r) * m.d - Math.sin(r) * m.c;
+      Object.assign(s, { x: m.e, y: m.f, rotation: (r * 180) / Math.PI, scaleX: sx, scaleY: sy, skewX: sy ? (Math.atan(u / sy) * 180) / Math.PI : 0 });
+    }
+    return s;
+  }
   function read(target, prop) {
     if (!isEl(target)) return parse(target[prop] == null ? 0 : target[prop]);
     if (prop in TRANSFORM) return { n: tf(target)[prop], unit: null };
@@ -109,7 +129,7 @@
   function targetsOf(t) {
     if (typeof t === 'string') return [...document.querySelectorAll(t)];
     if (t == null) return [];
-    if (Array.isArray(t) || t instanceof NodeList || (typeof HTMLCollection !== 'undefined' && t instanceof HTMLCollection)) return [...t].flatMap(targetsOf);
+    if (Array.isArray(t) || (typeof t.item === 'function' && 'length' in t)) return [...t].flatMap(targetsOf); // NodeList, HTMLCollection
     return [t];
   }
   function staggerOf(st, i, n) {
@@ -121,10 +141,11 @@
   }
 
   // ---------- tweens and timelines ----------
-  // A tween animates one target; a call fires a function when the playhead passes it.
+  // A tween animates one target; a call fires a function when the playhead passes it. The tweens of one to/from/fromTo
+  // call share a group: its callbacks fire once for all its targets, from the first start to the last end.
   class Timeline {
     constructor(vars = {}) {
-      this.vars = vars; this.defaults = vars.defaults || {}; this.items = []; this.labels = {}; this._t = 0; this._last = 0; this._prepared = false;
+      this.vars = vars; this.defaults = vars.defaults || {}; this.items = []; this.labels = {}; this._t = 0; this._last = -1; this._prepared = false;
     }
     duration() { let d = 0; for (const it of this.items) if (it.end !== Infinity) d = Math.max(d, it.end); return d; }
     // GSAP-style positions: 2, "+=.5" (after the end), "<" / "<.2" (the previous start), ">" / ">-.1" (its end), "label", "label+=.3"
@@ -144,25 +165,26 @@
       const list = targetsOf(targets), dur = v.duration != null ? +v.duration : 0.5, ease = parseEase(v.ease);
       const start = this._pos(pos) + (+v.delay || 0);
       if (typeof targets === 'string' && !list.length) console.warn(`FM: "${targets}" matches nothing`);
-      const props = Object.keys(to).filter((k) => !SKIP.has(k));
-      if (to.attr) for (const k of Object.keys(to.attr)) props.push('attr:' + k);
-      const get = (o, k) => (k.startsWith('attr:') ? (o.attr || {})[k.slice(5)] : o[k]);
-      let last = start;
+      const keys = (o) => (o ? [...Object.keys(o).filter((k) => !SKIP.has(k)), ...Object.keys(o.attr || {}).map((k) => 'attr:' + k)] : []);
+      const get = (o, k) => (o ? (k.startsWith('attr:') ? (o.attr || {})[k.slice(5)] : o[k]) : null);
+      const props = [...new Set([...keys(to), ...keys(from)])];
       const reps = v.repeat === -1 ? Infinity : Math.max(0, v.repeat | 0), cycle = dur + (+v.repeatDelay || 0);
+      const grp = { v, start, end: start, targets: list }, total = reps === Infinity ? Infinity : dur + reps * cycle;
+      let last = start;
       list.forEach((target, i) => {
-        const s = start + staggerOf(v.stagger, i, list.length), total = reps === Infinity ? Infinity : dur + reps * cycle;
-        const tw = { kind: 'tween', target, start: s, end: s + total, dur, cycle, yoyo: !!v.yoyo, ease, props: {}, immediate: from ? v.immediateRender !== false : !!immediate, v, idx: this.items.length };
-        for (const k of props) tw.props[k] = { from: from && get(from, k) != null ? parse(get(from, k)) : null, to: parse(get(to, k)) };
-        if (from) for (const k of Object.keys(from).filter((k) => !SKIP.has(k) && !(k in tw.props))) tw.props[k] = { from: parse(from[k]), to: null };
+        const s = start + staggerOf(v.stagger, i, list.length);
+        const tw = { kind: 'tween', target, start: s, end: s + total, dur, reps, cycle, yoyo: !!v.yoyo, ease, props: {}, immediate: from ? v.immediateRender !== false : !!immediate, grp, idx: this.items.length };
+        for (const k of props) tw.props[k] = { from: get(from, k) != null ? parse(get(from, k)) : null, to: get(to, k) != null ? parse(get(to, k)) : null };
         this.items.push(tw);
         last = Math.max(last, tw.end === Infinity ? s + dur : tw.end);
+        grp.end = Math.max(grp.end, tw.end);
       });
-      if (!list.length) this.items.push({ kind: 'call', start, end: start + dur, fn: null, idx: this.items.length }); // a hold: .to({}, { duration })
+      if (!list.length) { grp.end = start + dur; this.items.push({ kind: 'call', start, end: start + dur, fn: null, grp, idx: this.items.length }); } // a hold: .to({}, { duration })
       this._lastStart = start; this._lastEnd = last; this._prepared = false;
       return this;
     }
     to(t, vars, pos) { return this._tween(t, null, vars, pos); }
-    from(t, vars, pos) { const to = {}, from = {}; for (const k in vars) (SKIP.has(k) ? to : from)[k] = vars[k]; return this._tween(t, from, to, pos); }
+    from(t, vars, pos) { const to = {}, from = {}; for (const k in vars) (SKIP.has(k) && k !== 'attr' ? to : from)[k] = vars[k]; return this._tween(t, from, to, pos); }
     fromTo(t, from, to, pos) { return this._tween(t, from, to, pos); }
     set(t, vars, pos) { return this._tween(t, null, { ...vars, duration: 0, ease: 'none' }, pos, true); }
     call(fn, params = [], pos) { const start = this._pos(pos); this.items.push({ kind: 'call', start, end: start, fn: () => fn(...params), idx: this.items.length }); this._lastStart = this._lastEnd = start; return this; }
@@ -171,67 +193,71 @@
       if (typeof x === 'string') return this.addLabel(x, pos);
       if (typeof x === 'function') return this.call(x, [], pos);
       if (x instanceof Timeline) {
-        const off = this._pos(pos);
-        for (const it of x.items) this.items.push({ ...it, start: it.start + off, end: it.end + off, idx: this.items.length });
+        const off = this._pos(pos), groups = new Map();
+        const moved = (g) => { if (!groups.has(g)) groups.set(g, { ...g, start: g.start + off, end: g.end + off }); return groups.get(g); };
+        for (const it of x.items) this.items.push({ ...it, start: it.start + off, end: it.end + off, idx: this.items.length, ...(it.grp ? { grp: moved(it.grp) } : {}) });
         for (const [k, t] of Object.entries(x.labels)) if (!(k in this.labels)) this.labels[k] = t + off;
         this._lastStart = off; this._lastEnd = off + x.duration(); this._prepared = false;
       }
       return this;
     }
-    // resolve every "to" tween's start values in time order: what the property holds when it starts
+    // resolve every tween's missing and relative values in time order: what the property holds when it starts
     _prepare() {
-      const groups = new Map(); this.groups = groups;
+      const old = this.groups, groups = new Map(); this.groups = groups;
       const sorted = this.items.filter((i) => i.kind === 'tween').sort((a, b) => a.start - b.start || a.idx - b.idx);
       for (const tw of sorted) for (const k of Object.keys(tw.props)) {
         let g = groups.get(tw.target); if (!g) groups.set(tw.target, (g = new Map()));
-        let list = g.get(k); if (!list) g.set(k, (list = { base: read(tw.target, k), tweens: [] }));
+        // a timeline prepared again (tweens added after it rendered) keeps the values it first read, not the frame it is on
+        let list = g.get(k); if (!list) g.set(k, (list = { base: old?.get(tw.target)?.get(k)?.base || read(tw.target, k), tweens: [] }));
         const prev = list.tweens.length ? list.tweens[list.tweens.length - 1] : null, before = prev ? prev.p.to : list.base;
-        const p = tw.props[k], seg = { tw, p: { from: p.from || before, to: p.to || before } };
-        if (p.to && p.to.rel) seg.p.to = { ...p.to, n: seg.p.from.n + p.to.rel * p.to.n, rel: 0 };
-        list.tweens.push(seg);
+        const p = tw.props[k], rel = (x, base) => (x && x.rel ? { ...x, n: base.n + x.rel * x.n, rel: 0 } : x);
+        const fromV = rel(p.from, before) || before;
+        list.tweens.push({ tw, p: { from: fromV, to: rel(p.to, fromV) || before } });
       }
       this._prepared = true;
     }
     _progress(tw, t) {
       if (tw.dur <= 0) return t >= tw.start ? 1 : 0;
-      let local = t - tw.start;
-      if (tw.end !== tw.start + tw.dur) { // repeats
-        const n = Math.floor(local / tw.cycle), within = local - n * tw.cycle;
-        if (t >= tw.end) return tw.yoyo && Math.floor((tw.end - tw.start) / tw.cycle) % 2 === 1 ? 0 : 1;
-        const k = Math.min(1, within / tw.dur);
-        return tw.yoyo && n % 2 === 1 ? 1 - k : k;
-      }
-      return Math.min(1, Math.max(0, local / tw.dur));
+      const local = t - tw.start;
+      if (!tw.reps) return Math.min(1, Math.max(0, local / tw.dur));
+      if (t >= tw.end) return tw.yoyo && tw.reps % 2 === 1 ? 0 : 1;
+      const n = Math.floor(local / tw.cycle), k = Math.min(1, (local - n * tw.cycle) / tw.dur);
+      return tw.yoyo && n % 2 === 1 ? 1 - k : k;
     }
     _render(t) {
       if (!this._prepared) this._prepare();
-      const dirty = new Set(), updated = new Set();
+      const dirty = new Set();
       for (const [target, g] of this.groups) for (const [k, list] of g) {
         let seg = null;
         for (const s of list.tweens) if (s.tw.start <= t) seg = s; else break;
         if (!seg) { const first = list.tweens[0]; write(target, k, first.tw.immediate ? first.p.from : list.base, dirty); continue; }
-        const k01 = this._progress(seg.tw, t);
-        write(target, k, mixValue(seg.p.from, seg.p.to, seg.tw.ease(k01)), dirty);
-        if (seg.tw.v.onUpdate && t <= seg.tw.end + 1e-9) updated.add(seg.tw);
+        write(target, k, mixValue(seg.p.from, seg.p.to, seg.tw.ease(this._progress(seg.tw, t))), dirty);
       }
       flushTransforms(dirty);
-      // callbacks: onUpdate for every tween drawn this frame; calls and onStart/onComplete when the playhead passes them forwards
-      for (const tw of updated) tw.v.onUpdate();
-      const a = this._last, b = t;
-      if (b > a) for (const it of this.items) {
-        if (it.kind === 'call' && it.fn && it.start > a && it.start <= b) it.fn();
-        if (it.kind === 'tween' && it.v.onStart && it.start >= a && it.start < b) it.v.onStart();
-        if (it.kind === 'tween' && it.v.onComplete && it.end > a && it.end <= b) it.v.onComplete();
+      // callbacks, in time order: calls, onStart and onComplete when the playhead passes them forwards; onUpdate whenever
+      // the move from the last time to this one touches the group (a jump past either end still draws that end)
+      const a = this._last, lo = Math.min(a, t), hi = Math.max(a, t), events = [], seen = new Set();
+      for (const it of this.items) {
+        if (it.kind === 'call' && it.fn) { if (it.start > a && it.start <= t) events.push([it.start, it.idx, 1, it.fn]); continue; }
+        const g = it.grp;
+        if (!g || seen.has(g)) continue;
+        seen.add(g);
+        const fire = (name) => () => g.v[name].apply(g.self || (g.self = { vars: g.v, targets: () => g.targets, progress: () => Math.min(1, Math.max(0, (this._t - g.start) / (g.end - g.start || 1))) }), g.v[name + 'Params'] || []);
+        if (g.v.onStart && g.start > a && g.start <= t) events.push([g.start, it.idx, 0, fire('onStart')]);
+        if (g.v.onUpdate && lo <= g.end && hi >= g.start) events.push([Math.min(Math.max(t, g.start), g.end), it.idx, 1, fire('onUpdate')]);
+        if (g.v.onComplete && g.end > a && g.end <= t) events.push([g.end, it.idx, 2, fire('onComplete')]);
       }
       this._last = t;
+      events.sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+      for (const e of events) e[3]();
     }
     totalTime(t) { if (!arguments.length) return this._t; this._t = Math.max(0, +t || 0); this._render(this._t); return this; }
     time(t) { return arguments.length ? this.totalTime(t) : this._t; }
     seek(t) { return this.totalTime(typeof t === 'string' ? this.labels[t] || 0 : t); }
     progress(p) { return arguments.length ? this.totalTime(p * this.duration()) : this._t / (this.duration() || 1); }
     totalDuration() { return this.duration(); }
-    pause() { return this; } paused() { return true; } play() { return this; } kill() { this.items = []; this._prepared = false; return this; }
-    invalidate() { this._prepared = false; return this; }
+    pause() { return this; } paused() { return true; } play() { return this; } kill() { this.items = []; return this.invalidate(); }
+    invalidate() { this._prepared = false; this.groups = null; return this; }
     // the GSAP shape fm check walks to find what moves at a given time
     getChildren() { return this.items.filter((i) => i.kind === 'tween').map((i) => ({ startTime: () => i.start, totalDuration: () => i.end - i.start, timeScale: () => 1, targets: () => [i.target] })); }
   }
@@ -248,11 +274,9 @@
   const FM = (window.FM = window.FM || {});
 
   // Composition variables (the values the studio inspector edits). Read once at build time.
-  // Values arrive typed as declared: a number variable edited in the studio can come back as the string
-  // "1.5", and `B(4.8) + V.endHold` would then concatenate instead of add.
+  // Values arrive typed as declared: a number edited in the studio can come back as the string "1.5".
   FM.vars = () => {
-    const eng = window.__fmEngine || null, alias = window.__hyperframes && window.__hyperframes.getVariables;
-    const v = { ...(eng ? eng.variables() : alias ? alias() : {}) };
+    const v = { ...(window.__fmEngine ? window.__fmEngine.variables() : {}) };
     let decl = [];
     try { decl = JSON.parse(document.documentElement.getAttribute('data-composition-variables') || '[]'); } catch (e) { decl = []; }
     for (const d of decl) {
@@ -266,20 +290,14 @@
   // Canvas / WebGL engines that draw a whole frame from a time value plug into the film's
   // timeline here: the paused timeline drives a proxy, every seek calls draw(t).
   //   FM.clock(tl, (t) => engine.renderFrame(t), 15)
-  // The tween writes through a setter, so draw(t) runs on every render of the timeline — including
-  // silent seeks that suppress onUpdate callbacks.
-  // draw(t) runs after every tween of that frame has rendered, whichever way the playhead got there, so it
-  // may read the page (getBoundingClientRect of an element another tween moves) and get this frame's
-  // state. (It used to run inside the clock's own tween, before later tweens: a box drawn round a moving
-  // element sat a frame behind in playback and anywhere at all in a still.)
+  // draw(t) runs after every tween of that frame has rendered, so it may read the page and get this frame's state.
   FM.clock = function (tl, draw, duration, at) {
     let t = 0;
     const p = {};
     let seeking = false;
-    Object.defineProperty(p, 't', { get: () => t, set: (v) => { t = v; if (!seeking) draw(v); } });   // free-running playback: drawn from the tween, as before
+    Object.defineProperty(p, 't', { get: () => t, set: (v) => { t = v; if (!seeking) draw(v); } });
     tl.fromTo(p, { t: 0 }, { t: duration, duration, ease: 'none', immediateRender: false }, at || 0);
-    // every seek (time, seek, progress — how stills, the studio scrubber and the renderer move the film)
-    // goes through totalTime, and GSAP has flushed its lazy writes by the time that returns
+    // every seek (time, seek, progress) goes through totalTime
     const totalTime = tl.totalTime;
     tl.totalTime = function () {
       if (!arguments.length) return totalTime.call(this);
@@ -656,9 +674,11 @@
         moves.sort((a, b) => a.at - b.at);
         plan = to;
         if (world && tl) {
-          if (drive) drive.kill();
-          const end = cam.end();
-          drive = tl.fromTo(proxy, { t: 0 }, { t: end, duration: end, ease: 'none', immediateRender: false }, 0);
+          // the previous drive tween leaves the timeline (and only it: tl.kill() would empty the whole film)
+          if (drive) tl.items = tl.items.filter((i) => i.grp !== drive);
+          const end = cam.end(), n = tl.items.length;
+          tl.fromTo(proxy, { t: 0 }, { t: end, duration: end, ease: 'none', immediateRender: false }, 0);
+          drive = tl.items[n].grp;
         }
         return cam;
       },

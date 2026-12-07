@@ -103,3 +103,26 @@ test('FM.clock: draw(t) sees this frame — an element moved by a later tween is
     assert.deepEqual(await at(0.5), [0.5, 300]);
   } finally { await film.close(); }
 });
+
+test('FM.timeline on elements: a second camera move keeps the film, CSS transforms are kept, named colours and from() attributes tween', { skip }, async () => {
+  const film = await openFilm(spaceFilm(`
+    document.querySelector('#c').style.transform = 'translate(-50%, -50%)';
+    const cam = FM.space('#world', { fov: 35 });
+    cam.to(tl, 0, { yaw: 20, duration: 1 });
+    tl.to({}, { duration: 1 }, 5);
+    cam.to(tl, 1, { flat: true, duration: 1 });
+    tl.fromTo('#a', { backgroundColor: 'red' }, { backgroundColor: 'blue', duration: 1, ease: 'none' }, 2);
+    tl.to('#c', { y: 10, duration: 1 }, 2);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    dot.id = 'dot'; dot.setAttribute('r', '40'); svg.appendChild(dot); document.body.appendChild(svg);
+    tl.from('#dot', { attr: { r: 0 }, duration: 1, ease: 'none' }, 2);`), {});
+  try {
+    assert.equal(await film.evaluate('window.__timelines.film.duration()'), 6);
+    await film.seek(2.5);
+    assert.equal(await film.evaluate('getComputedStyle(document.querySelector("#a")).backgroundColor'), 'rgb(128, 0, 128)');
+    assert.equal(await film.evaluate('document.querySelector("#dot").getAttribute("r")'), '20');
+    await film.seek(4);
+    assert.match(await film.evaluate('document.querySelector("#c").style.transform'), /translate\(-25px, 10px\)/);
+    assert.equal(await film.evaluate('document.querySelector("#dot").getAttribute("r")'), '40');
+  } finally { await film.close(); }
+});

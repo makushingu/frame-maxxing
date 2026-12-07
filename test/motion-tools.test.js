@@ -42,6 +42,38 @@ test('FM.random is deterministic per seed', () => {
   assert.ok(xa.every((x) => x >= 0 && x < 1));
 });
 
+test('FM.timeline: yoyo ends where it started, callbacks fire once per stagger group and in time order, jumps still draw the end', () => {
+  const o = { v: 0 };
+  const tl = FM.timeline().to(o, { v: 10, duration: 1, repeat: 1, yoyo: true, ease: 'none' }, 0);
+  tl.seek(1.5); assert.equal(o.v, 5);
+  tl.seek(3); assert.equal(o.v, 0, 'an odd number of repeats with yoyo comes back to the start');
+  const log = [], items = [{ v: 0 }, { v: 0 }, { v: 0 }];
+  const t2 = FM.timeline()
+    .call(() => log.push('call 2'), [], 2)
+    .call(() => log.push('call 0'), [], 0)
+    .to(items, { v: 1, duration: 1, stagger: 0.1, onStart: () => log.push('start'), onComplete: () => log.push('complete') }, 0.5);
+  t2.seek(0); assert.deepEqual(log, ['call 0'], 'a call at 0 fires on the first frame');
+  t2.seek(3); assert.deepEqual(log, ['call 0', 'start', 'complete', 'call 2'], 'one start and one complete for three targets, in time order');
+  const c = { v: 0 };
+  let shown = null;
+  const t3 = FM.timeline().to(c, { v: 100, duration: 1, ease: 'none', onUpdate: () => { shown = c.v; } }, 0);
+  t3.seek(0.5); assert.equal(shown, 50);
+  t3.seek(2); assert.equal(shown, 100, 'a seek past the end draws the last state');
+  t3.seek(0); assert.equal(shown, 0, 'and back');
+});
+
+test('FM.timeline: relative from values, and a timeline extended after it rendered keeps its start values', () => {
+  const o = { v: 5 };
+  const tl = FM.timeline().from(o, { v: '+=10', duration: 1, ease: 'none' }, 0);
+  tl.seek(0); assert.equal(o.v, 15);
+  tl.seek(1); assert.equal(o.v, 5);
+  const p = { v: 0 }, q = { w: 0 };
+  const t2 = FM.timeline().to(p, { v: 10, duration: 1, ease: 'none' }, 0);
+  t2.seek(1);
+  t2.to(q, { w: 1, duration: 1 }, 2);
+  t2.seek(0); assert.equal(p.v, 0);
+});
+
 const ff = (args) => assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', ...args]).status, 0);
 const has = spawnSync('ffmpeg', ['-version']).status === 0;
 
