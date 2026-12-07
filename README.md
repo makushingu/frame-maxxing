@@ -1,6 +1,25 @@
+<p align="center"><a href="https://github.com/makushingu/frame-maxxing"><img src="docs/assets/banner.webp" alt="Frame Maxxing: your coding agent makes the video, with music, sound and captions" width="100%"></a></p>
+
+<p align="center">
+  <a href="https://harness-maxxing.com"><b>Best with Harness Maxxing</b></a> ·
+  <a href="skill/SKILL.md"><b>Agent guide</b></a> ·
+  <a href="https://discord.com/invite/jnSDSdvyQ2"><b>Discord</b></a> ·
+  <a href="https://x.com/HarnessMaxxing"><b>X</b></a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A522-2563eb" alt="Node 22 or newer">
+  <img src="https://img.shields.io/badge/dependencies-0-2563eb" alt="Zero dependencies">
+  <a href="https://discord.com/invite/jnSDSdvyQ2"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
+  <a href="https://github.com/makushingu/frame-maxxing/stargazers"><img src="https://img.shields.io/github/stars/makushingu/frame-maxxing?style=social" alt="GitHub stars"></a>
+</p>
+
 # Frame Maxxing
 
 Your coding agent makes the video. Claude Code, Codex or OpenCode writes the film as one HTML page; `fm` checks it, renders it to MP4 in Chrome, scores it with music written for its cuts, adds sound effects on the frames where things land, and measures the result before you see it: pops, dead time, cuts against the plan, loudness, readable text. You watch it in the studio, click the frame where something is wrong, type what you want, and the agent changes exactly that. No timeline editor, no stock template, no cloud. MIT.
+
+> **Best with [Harness Maxxing](https://harness-maxxing.com)**: run your agent on your own server, renders keep going when your laptop closes, and Telegram tells you when the film is ready. [Why](#best-with-harness-maxxing)
 
 ## 30-second start
 

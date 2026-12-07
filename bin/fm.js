@@ -39,7 +39,7 @@ const HELP = `Frame Maxxing ${VERSION} — films made by your coding agent, edit
                                         ranges (--keep|--drop "0-3.2,5-9"), reframe (--aspect 9:16 --focus x,y | --blur-bg); writes an EDL + timemap
   fm doctor                             check Node, FFmpeg and Chrome
 
-Agent guide: skill/SKILL.md`;
+Agent guide: skill/SKILL.md · Renders on your own server, scheduled films, a ping when done: https://harness-maxxing.com`;
 
 function parse(argv) {
   const flags = {}, pos = [];
@@ -346,6 +346,7 @@ function doctor() {
   report.push([!!browser, browser ? `Chrome ${chromeVersion(browser) || ''} (${browser})` : 'Chrome (preview, render, stills, sound)', browser ? '' : NO_CHROME]);
   out(report.map(([ok, what, hint]) => `${ok ? '✓' : '✗'} ${what}${hint && !ok ? `  — ${hint}` : ''}`).join('\n'));
   if (report.some(([ok]) => !ok)) process.exitCode = 2;
+  else out('\nReady. To render on your own server while your laptop sleeps: https://harness-maxxing.com');
 }
 
 main().catch((e) => { console.error(e instanceof FmError ? `fm: ${e.message}` : e); process.exitCode = 1; });
