@@ -71,11 +71,14 @@ const norm = (w) => w.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').rep
 export function fillerRanges(words, drop = FILLERS, pad = 0.05) {
   const phrases = String(drop).split(',').map((p) => norm(p).split(/\s+/).filter(Boolean)).filter((p) => p.length);
   const ws = words.map((x) => norm(x.word)), out = [], found = [];
+  let upto = -1; // index of the word right after the last dropped one
   for (let i = 0; i < ws.length; i++) {
     const p = phrases.find((ph) => ph.every((t, k) => ws[i + k] === t));
     if (!p) continue;
-    const last = words[i + p.length - 1], next = words[i + p.length];
-    out.push([words[i].start, Math.max(last.end, next ? next.start - pad : last.end)]);
+    const last = words[i + p.length - 1], next = words[i + p.length], end = Math.max(last.end, next ? next.start - pad : last.end);
+    // two fillers in a row ("so yeah, you know"): one range, or the pad kept before the second leaves a sliver of it
+    if (upto === i && out.length) out.at(-1)[1] = end; else out.push([words[i].start, end]);
+    upto = i + p.length;
     found.push(words.slice(i, i + p.length).map((x) => x.word).join(' '));
     i += p.length - 1;
   }
@@ -136,17 +139,24 @@ export function framing(info, { aspect = null, size = null, focus = [0.5, 0.5], 
 // --- the render: trim + concat for the picture, atrim + 10 ms crossfades for the sound ---
 
 export function graph(keep, info, { frame, fps = null, lufs = null }) {
-  const n = keep.length, parts = [];
-  parts.push(`[0:v]split=${n}${keep.map((_, i) => `[v${i}]`).join('')}`);
-  keep.forEach(([a, b], i) => parts.push(`[v${i}]trim=start=${r3(a)}:end=${r3(b)},setpts=PTS-STARTPTS[w${i}]`));
-  parts.push(`${keep.map((_, i) => `[w${i}]`).join('')}concat=n=${n}:v=1:a=0,${frame.chain}${fps ? `,fps=${fps}` : ''},format=yuv420p[vout]`);
+  const n = keep.length, parts = [], r6 = (x) => Math.round(Math.max(0, x) * 1e6) / 1e6;
+  // the picture on a constant frame grid first: a screen or phone recording (variable frame rate) holds one frame for
+  // seconds, and a piece with no frame of its own would come out short, every later piece then early on its sound
+  const grid = info.fps > 0 && info.fps <= 120 ? info.fps : 30;
+  parts.push(`[0:v]fps=${r6(grid)},split=${n}${keep.map((_, i) => `[v${i}]`).join('')}`);
+  // after fps the time base is one frame: trim by frame number. A time in seconds (14.367 for frame 431 = 14.3667) is
+  // rounded to that base and takes a frame too early or too late: the picture drifts a frame or two from the sound.
+  const F = (x) => Math.round(x * grid);
+  keep.forEach(([a, b], i) => parts.push(`[v${i}]trim=start_pts=${F(a)}:end_pts=${F(b)},setpts=PTS-STARTPTS[w${i}]`));
+  // a video stream that stops before its sound (screen recorders do) holds its last frame to the cut's full length
+  parts.push(`${keep.map((_, i) => `[w${i}]`).join('')}concat=n=${n}:v=1:a=0,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=${keep.reduce((t, [a, b]) => t + F(b) - F(a), 0)},${frame.chain}${fps ? `,fps=${fps}` : ''},format=yuv420p[vout]`);
   if (!info.audio) return parts.join(';');
   parts.push(`[0:a]asplit=${n}${keep.map((_, i) => `[a${i}]`).join('')}`);
   // each inner join borrows 5 ms of the removed sound on both sides, so the overlap costs no length and nothing drifts
   keep.forEach(([a, b], i) => parts.push(`[a${i}]atrim=start=${r3(i ? a - XF : a)}:end=${r3(i < n - 1 ? b + XF : b)},asetpts=PTS-STARTPTS[b${i}]`));
   let last = 'b0';
   for (let i = 1; i < n; i++) { parts.push(`[${last}][b${i}]acrossfade=d=${XF * 2}:c1=tri:c2=tri[x${i}]`); last = `x${i}`; }
-  parts.push(`[${last}]${lufs != null ? `loudnorm=I=${lufs}:TP=-1:LRA=11,` : ''}aresample=48000[aout]`);
+  parts.push(`[${last}]${lufs != null ? `loudnorm=I=${lufs}:TP=-1.5:LRA=11,` : ''}aresample=48000[aout]`);
   return parts.join(';');
 }
 
@@ -210,7 +220,7 @@ export async function cut(mode, file, flags = {}) {
   if (out === info.file) throw new FmError('the output would overwrite the source — pass -o <other file>');
   const base = out.slice(0, -extname(out).length || undefined), map = timemap(keep, info.file, dur);
   if (preset?.max && map.duration > preset.max) notes.push(`warning  ${map.duration} s is longer than ${flags.preset} allows (${preset.max} s)`);
-  const plan = { mode, source: info.file, sourceDuration: map.sourceDuration, duration: map.duration, removed: r3(dur - map.duration), joins: keep.length - 1,
+  const plan = { mode, source: info.file, sourceDuration: map.sourceDuration, duration: map.duration, removed: r3(Math.max(0, dur - map.duration)), joins: keep.length - 1,
     keep: keep.map(([a, b]) => [r3(a), r3(b)]), size: [frame.w, frame.h], fps: preset?.fps || r3(info.fps), lufs, notes,
     ...(flags.plan || flags['dry-run'] ? {} : { out, edl: base + '.edl', timemap: base + '.timemap.json' }) };
 
@@ -225,7 +235,7 @@ export function report(p) {
   const rows = [];
   for (let i = 0; i < p.keep.length; i += 6) rows.push('  ' + p.keep.slice(i, i + 6).map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`).join('  '));
   return [
-    `cut ${p.mode}  ${basename(p.source)}  ${p.sourceDuration.toFixed(2)} s → ${p.duration.toFixed(2)} s  (−${p.removed.toFixed(2)} s, ${p.keep.length} piece${p.keep.length > 1 ? 's' : ''})  ${p.size.join('×')} @ ${p.fps} fps${p.lufs != null ? `, ${p.lufs} LUFS` : ''}`,
+    `cut ${p.mode}  ${basename(p.source)}  ${p.sourceDuration.toFixed(2)} s → ${p.duration.toFixed(2)} s  (${p.removed >= 0.005 ? `−${p.removed.toFixed(2)} s, ` : ''}${p.keep.length} piece${p.keep.length > 1 ? 's' : ''})  ${p.size.join('×')} @ ${p.fps} fps${p.lufs != null ? `, ${p.lufs} LUFS` : ''}`,
     'keep', ...rows, ...p.notes.map((n) => (n.startsWith('warning') ? n : `note  ${n}`)),
     p.out ? `wrote ${p.out}\n      ${p.edl}\n      ${p.timemap}` : 'plan only — nothing written',
   ].join('\n');

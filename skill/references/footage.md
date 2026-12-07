@@ -40,11 +40,12 @@ Every subcommand takes:
 Matching ignores case, accents and punctuation; a phrase (`"you know"`) matches consecutive words. The default list
 holds only sounds that are never words (`um, uh, erm, euh, heu, bah…`). Words that are sometimes meaning ("like",
 "genre", "so", "actually") are opt-in: pass them in `--drop` after reading the transcript, and check the plan.
-A filler is cut from its start to `--pad` (0.05 s) before the next word, so the rhythm closes up but never clips.
+A filler is cut from its start to `--pad` (0.05 s) before the next word, so the rhythm closes up but never clips; fillers back to back ("so yeah, you know") go as one range, with no sliver of the second left between them.
 
 ## Joins
 
-- Cut points snap to the source frame grid, so picture and sound stay in step however many pieces there are.
+- Cut points snap to the source frame grid and the picture is trimmed by frame number, so picture and sound stay in step however many pieces there are.
+- A variable-frame-rate source (screen recorder, phone) is put on a constant grid first: a held frame fills its time, and a video stream that stops before its sound holds its last frame to the end.
 - Each join gets a 10 ms audio crossfade that borrows 5 ms of the removed sound on each side: no click, no drift.
 - Pieces shorter than 40 ms are dropped; ranges less than 50 ms apart are merged.
 - Jump cuts on a talking head are normal for shorts. For a calmer edit, keep more pause (`--min 0.7 --pad 0.12`), or

@@ -44,13 +44,14 @@ test('cut: the timemap maps old time to new, snaps removed time to the join, and
   assert.match(e, /^002 .* 00:00:03:00 00:00:05:00 00:00:02:00 00:00:04:00$/m);
 });
 
-test('cut: fillers (and phrases) dropped with the pause after them; whisper.cpp one-word entries read as words', () => {
+test('cut: fillers (and phrases) dropped with the pause after them, back-to-back ones as one range; whisper.cpp one-word entries read as words', () => {
   const plain = readWords([{ w: 'So', s: 0, e: 0.3 }, { w: 'um,', s: 0.5, e: 0.8 }, { w: 'you', s: 1.2, e: 1.4 }, { w: 'know', s: 1.4, e: 1.6 }, { w: 'it', s: 1.7, e: 1.9 }]);
   assert.deepEqual(readWords({ transcription: [{ text: ' Euh', offsets: { from: 500, to: 900 } }] }), [{ word: 'Euh', start: 0.5, end: 0.9 }]);
   assert.throws(() => readWords({ segments: [{ text: 'no words' }] }), /no word timings/);
   const { ranges, found } = fillerRanges(plain, 'um,you know', 0.05);
   assert.deepEqual(found, ['um,', 'you know']);
-  assert.deepEqual(ranges, [[0.5, 1.15], [1.2, 1.65]]);
+  assert.deepEqual(ranges, [[0.5, 1.65]], 'two fillers in a row are one range: no 50 ms sliver of the second left between them');
+  assert.deepEqual(fillerRanges(plain, 'um', 0.05).ranges, [[0.5, 1.15]]);
 });
 
 test('cut: framing crops around the focus or pads on a blurred copy', () => {
@@ -99,4 +100,32 @@ test('cut: clear errors — no audio for silences, nothing left, bad flags', { s
   await assert.rejects(cut('nope', talk, {}), /usage: fm cut/);
   const fit = await cut('fit', mute, { aspect: '1:1', plan: true, json: true }); // no sound is fine when nothing listens to it
   assert.deepEqual(fit.size, [180, 180]);
+});
+
+test('cut segments: cut points between whole milliseconds keep exactly the frames of each piece, so the picture never drifts from the sound', { skip }, async () => {
+  const src = join(dir, 'count.mp4');
+  // each frame's grey level is its index: frame n of the output must be the source frame its piece maps it to
+  ff('-f', 'lavfi', '-i', "color=c=black:s=64x36:r=30:d=4,format=yuv420p,geq=lum='20+N*2':cb=128:cr=128", '-f', 'lavfi', '-i', 'sine=f=300:d=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src);
+  const out = join(dir, 'count.cut.mp4');
+  const r = await cut('segments', src, { keep: '0.2-0.9333,1.3667-2.0333,2.4667-3.1', o: out, json: true });
+  const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'], { maxBuffer: 1 << 26 }).stdout, fr = 64 * 36 * 1.5;
+  const got = Array.from({ length: raw.length / fr }, (_, i) => Math.round((raw[i * fr + 64 * 18 + 32] - 20) / 2));
+  const want = r.keep.flatMap(([a, b]) => Array.from({ length: Math.round((b - a) * 30) }, (_, k) => Math.round(a * 30) + k));
+  assert.deepEqual(got, want);
+});
+
+test('cut segments: a variable-frame-rate recording (frames held for a second) keeps its picture in step and as long as its sound', { skip }, async () => {
+  const cfr = join(dir, 'count2.mp4'), vfr = join(dir, 'vfr.mp4');
+  ff('-f', 'lavfi', '-i', "color=c=black:s=64x36:r=30:d=4,format=yuv420p,geq=lum='20+N*2':cb=128:cr=128", '-f', 'lavfi', '-i', 'sine=f=300:d=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', cfr);
+  // no frame from 1.0 to 2.0 s (the screen did not change) and none after 3.5 s (the recorder stopped before the sound)
+  ff('-i', cfr, '-vf', "select='not(between(t\\,1\\,2))*lt(t\\,3.5)'", '-fps_mode', 'vfr', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-c:a', 'copy', vfr);
+  const out = join(dir, 'vfr.cut.mp4');
+  const r = await cut('segments', vfr, { keep: '0.5-0.8,1.2-1.6,2.4-2.7,3.3-3.9', o: out, json: true });
+  assert.ok(Math.abs(length(out) - r.duration) < 0.04 && Math.abs(length(out, 'a') - r.duration) < 0.04, `video ${length(out)} audio ${length(out, 'a')} plan ${r.duration}`);
+  const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'], { maxBuffer: 1 << 26 }).stdout, fr = 64 * 36 * 1.5;
+  const got = Array.from({ length: raw.length / fr }, (_, i) => Math.round((raw[i * fr + 64 * 18 + 32] - 20) / 2));
+  // what was on screen at each kept frame time: the last frame shown at or before it
+  const shown = (n) => (n >= 30 && n < 60 ? 29 : n >= 105 ? 104 : n);
+  const want = r.keep.flatMap(([a, b]) => Array.from({ length: Math.round((b - a) * 30) }, (_, k) => shown(Math.round(a * 30) + k)));
+  assert.deepEqual(got, want);
 });
