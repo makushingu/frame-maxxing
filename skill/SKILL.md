@@ -24,7 +24,7 @@ The bar: a stranger to the product watches once, sound on, and wants to send it 
 | `fm inbox --wait` · `fm look <id>` · `fm done <id> --note` | the comment loop |
 | `fm vars` · `fm set k=v` · `fm scan` · `fm undo` | variables, project map, history |
 | `fm check [dir]` | before rendering: structure, determinism, motion, files, text, reading time, hook |
-| `fm still <dir> --at 0,2.5` | PNG key frames |
+| `fm still <dir> --at 0,2.5` | PNG key frames; `--scenes --sheet` one frame per scene tiled in one JPEG (seconds, not minutes); `--scenes s3,s7` 4 frames across each |
 | `fm sound [dir]` | soundtrack from score, track and `FM.sfx` hits; `--list`; `--music <file>` a real track |
 | `fm sfx "<words>" [-o file]` | one sound effect; `--list`, `--seed n`, `--kind`; `--zz "<ZzFX numbers>"` |
 | `fm voice "<text>"` · `fm captions` | text-to-speech narration (music ducks under it); word-timed captions (contract.md) |
@@ -50,16 +50,17 @@ Each step is checked before the next, dearer one. Skip no gate.
 3. **Plan.** Write `treatment.md`: idea, hook (0-3 s), structure, a beat sheet with one row per scene (`id`, start-end s, seen, read, camera, exit), energy contour, music (world · bpm · key · band, or the track), hits. Scene ids become `scene:<id>` labels. Fit the length to whole bars when you can. (direction.md)
    **Gate:** every text has its reading time; the hook reads by 3 s; a stop precedes the peak. Short loops may merge steps 1-3.
 
-4. **Build.** `fm new <dir>`, then write `index.html` to the contract (contract.md): variables, `data-fm-id`, scene labels, one paused timeline at `window.__timelines['<composition-id>']`. Build scene by scene; after each, look at `fm still <dir> --at <t>` at its settled frame.
+4. **Build.** `fm new <dir>`, then write `index.html` to the contract (contract.md): variables, `data-fm-id`, scene labels, one paused timeline at `window.__timelines['<composition-id>']`. Build scene by scene; after each, look at `fm still <dir> --scenes <id> --sheet` (or `--at <t>`).
    **Gate:** `fm check` 0 errors; each warning fixed or noted as a compromise.
 
-5. **Look.** Stills of frame 0, the 2-4 most different scenes, every cut (before and after), end card, at full and phone size. Restage any scene that reads as a slide.
+5. **Look.** `fm still <dir> --scenes --sheet`: the whole film in one picture. Stills of frame 0, the 2-4 most different scenes, every cut (before and after), end card, at full and phone size. Restage any scene that reads as a slide.
    **Gate:** frame 0 is a finished picture; no two scenes alike; all text readable.
 
 6. **Sound.** Write the score (music.md) or attach the track (`fm sound --music <file>`); declare hits with `FM.sfx(name, t)` on the same line as the motion they sit on (sound.md). Run `fm sound`; its report: marks fitted, tempo bends under 8 %, energy rising to the peak, soundprint not a repeat.
    **Gate:** the report has no warning you did not accept.
 
-7. **Render.** `fm verify <dir>` (exit 1 = a frame depends on history, the clock or the browser; qa.md), then `fm render <dir>` (a killed render resumes).
+7. **Render.** `fm verify <dir>` (exit 1 = a frame depends on history, the clock or the browser; qa.md), then `fm render <dir>` (a killed render resumes). `fm render` rebuilds the sound itself: no `fm sound` before it.
+   **Iterate on stills, not renders.** A full render costs minutes, a scene sheet seconds: fix a picture with `fm still --scenes <id> --sheet`, timing with `fm still --at` around the cut; render again only for what stills cannot show (motion, sound sync), once per batch of fixes.
 
 8. **Measure.** `fm qa <dir> --sheet` and look at the sheets (qa.md). Run the critique pass with fresh eyes, or hand stills, brief and checklist to a reviewer who never saw the build. Fix the worst three, re-render, re-measure; one round per review.
    **Gate:** no pops or flashes, loudness -14 LUFS ±1 and true peak ≤ -1 dBTP, cuts match the plan, every remaining issue explained.

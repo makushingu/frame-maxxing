@@ -23,7 +23,7 @@ const HELP = `Frame Maxxing ${VERSION} — films made by your coding agent, edit
   fm scan [dir]                         JSON map of variables, objects and scenes
   fm undo [dir]                         restore the previous saved version
   fm check [dir] [--json] [--source]    before rendering: structure, determinism, motion, files, text, reading time, hook
-  fm still <page|dir> [--at 0,2.5]      PNG key frames
+  fm still <page|dir> [--at 0,2.5] [--scenes [s1,s2]] [--sheet]   PNG frames: at times, one per scene (4 across each scene named), tiled
   fm sound [dir] [--list] [--off] [--music <file>]   soundtrack from the score, track and FM.sfx hits
   fm sfx "<words>" [-o file] [--list] [--seed n] [--dur s] [--pitch st] [--kind k] | --zz "<ZzFX numbers>"   one sound effect, every take checked
   fm voice "<text>" [dir] [--engine piper|openai|elevenlabs|cmd] [--voice v] [--cmd "…{text}…{out}"] [--at s]   narration to assets/voice.wav; the music ducks under it
@@ -286,7 +286,7 @@ async function main() {
     }
     case 'still': {
       const { still } = await import('../src/still.js');
-      return out(await still(pos[0], { at: flags.at ?? null, out: flags.out || null }));
+      return out(await still(pos[0], { at: flags.at ?? null, out: flags.out || null, scenes: flags.scenes ?? null, sheet: !!flags.sheet }));
     }
     case 'samples': {
       const { loadPack, packDir, resetPack } = await import('../src/samples.js');

@@ -57,7 +57,7 @@ The agent reads one file, `skill/SKILL.md` (~1,500 words), and loads a reference
 | `fm scan` | JSON map of variables, objects and scenes |
 | `fm undo` | back one saved version |
 | `fm check [dir]` | before rendering: structure, determinism, layout motion, files, text cut off / covered / low contrast, reading time, 3-second hook |
-| `fm still <dir> --at 0,2.5` | PNG key frames |
+| `fm still <dir> --at 0,2.5` | PNG key frames; `--scenes --sheet` one per scene, tiled in one image |
 | `fm sound [dir]` | the soundtrack: the film's ABC score or a real track (`--music <file>`), effects, ducking, -14 LUFS master |
 | `fm sfx "<words>"` | design one sound effect from a description (52 designs: whooshes, impacts, UI, footsteps, machines…); `--zz` plays ZzFX numbers |
 | `fm voice "<text>"` | narration from the engine you have (piper, OpenAI, ElevenLabs or any command); the music ducks under it |

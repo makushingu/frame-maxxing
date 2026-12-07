@@ -120,12 +120,14 @@ export async function openFilm(file, { chrome = findChrome(), transport = 'pipe'
   };
 }
 
-// A few pictures of one page: times = seconds to seek to (null = as loaded). Returns [{ t, png }].
+// A few pictures of one page: times = seconds to seek to (null = as loaded), or a function of the film's info that
+// returns them. Returns [{ t, png }].
 // clip: { x, y, width, height, scale } crops each shot (a close-up of a spot).
 export async function capture(file, { times = [null], clip = null, ...open } = {}) {
   const film = await openFilm(file, { video: 'seek', ...open }); // a handful of frames: the browser's own video decoder is fine
   try {
     const shots = [];
+    if (typeof times === 'function') times = times(film.info); // times that depend on the film (its scene labels)
     for (const t of times) {
       if (t != null && film.info.timelines.length) await film.seek(t);
       shots.push({ t, png: await film.shot({ format: 'png', clip }) });
