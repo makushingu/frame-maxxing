@@ -89,7 +89,7 @@ Renders, stills and the studio jump to a time; nothing plays up to it. Every fra
 - `FM.space('#world' | threeCamera, { fov })`: a 3D camera. Pose: `target` (`[x,y,z]` or `'#el'`), `distance`, `yaw`, `pitch`, `roll`, `fov`, `fit` + `pad`, `flat: true` (rest on the layout). `cam.set(pose)`, `cam.to(tl, at, { ...pose, duration, ease })`, `cam.attach(threeCamera)`. Layers need `preserve-3d` all the way down (no overflow, filter or opacity < 1 on the path).
 - `FM.springValue(from, [{ at, to }], t, { bounce, settle })`: a spring for code that draws from `t`.
 - `FM.sfx(name, at, { gain, pan, pitch, note, dur })`: a sound effect; returns `at`, so `tl.to('.card', {…}, FM.sfx('thud', 5.6))`. Names: `fm sound --list`. See sound.md.
-- `FM.music({ src, start, bpm, sfx, marks, off })`: the music declaration (`fm sound --music <file>` writes it). Without `src`, an `fm-score` script is the music (music.md).
+- `FM.music({ src, start, bpm, sfx, duck, bed, marks, off })`: the music declaration (`fm sound --music <file>` writes it). Without `src`, an `fm-score` script is the music (music.md).
 - `FM.beat(n)`, `FM.downbeat(n)`, `FM.drop(i)`, `FM.section(i)`: times on the music's grid, exact after `fm sound` has read the track: `tl.addLabel('scene:hero', FM.drop(0))`.
 - `FM.cue('word', nth, 'start' | 'end')`, `FM.words()`: word timings from `<script type="application/json" id="fm-cues">` when the film has a narration file (`<audio id="fm-voice" src="assets/voice.wav">`, `fm voice` makes one).
 

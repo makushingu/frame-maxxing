@@ -171,3 +171,20 @@ test('mixdown with a track shorter than the film loops it and still ends faded o
   assert.ok(Math.abs(r.out2.L[r.out2.n - 5]) < 0.02, 'silent at the last sample');
   assert.match(r.trackInfo, /looped on bar lines/);
 });
+
+test('mixdown under narration: FM.music({ duck: 0 }) keeps the music at one level, { bed } sets it against the voice', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fm-mix-')), f = join(dir, 'song.wav');
+  writeWav(f, song({ bars: 8 }));
+  const an = analyzeFile(f), plan = planTrack(an, { duration: 12 });
+  const ext = { file: f, an, plan, name: 'song', data: beatsData(plan, { src: 'song.wav' }) };
+  const p0 = { duration: 12, labels: { 'scene:a': 0 }, hits: [], music: { src: 'song.wav' }, errors: [] };
+  const words = [{ word: 'speak', start: 8.2, end: 9.8 }];
+  const rms = (t, a, b) => { let e = 0; for (let i = a * RATE; i < b * RATE; i++) e += t.L[i] ** 2; return Math.sqrt(e / ((b - a) * RATE)); };
+  const ducked = mixdown(p0, { voiced: true, words, voiceLufs: -16, external: ext }).out2;
+  const flat = mixdown({ ...p0, music: { src: 'song.wav', duck: 0 } }, { voiced: true, words, voiceLufs: -16, external: ext }).out2;
+  // same music both times: under the word the default is ~10 dB lower than duck 0, away from it about the same
+  const under = rms(flat, 8.4, 9.6) / rms(ducked, 8.4, 9.6), away = rms(flat, 10.6, 11.4) / rms(ducked, 10.6, 11.4);
+  assert.ok(under / away > 2, `under the word ${under.toFixed(2)}x, away ${away.toFixed(2)}x`);
+  assert.equal(mixdown({ ...p0, music: { src: 'song.wav', bed: -2 } }, { voiced: true, words, voiceLufs: -16, external: ext }).musicTarget, -18);
+  assert.equal(mixdown(p0, { voiced: true, words, voiceLufs: -16, external: ext }).musicTarget, -28, 'default bed: 12 LU under the voice');
+});

@@ -159,9 +159,11 @@ function balanceLows(t, over = 0) {
 }
 const peakOf = (t) => { let m = 0; for (let i = 0; i < t.n; i++) m = Math.max(m, Math.abs(t.L[i]), Math.abs(t.R[i])); return m; };
 
+// FM.music({ duck: dB }): how far the music dips under the narration (default 10; 0 keeps it at one level, no dip, no carve).
+const duckDepth = (p0) => { const d = Number(p0.music?.duck); return p0.music?.duck != null && isFinite(d) ? Math.max(0, d) : 10; };
 // Music ducks under narration: -10 dB while a word is spoken (gaps < 0.3 s bridged), plus ~5 dB carved at 1–4 kHz.
 function duck(t, words, depth = 10) {
-  if (!words?.length) return;
+  if (!words?.length || !(depth > 0)) return;
   const spans = [];
   for (const w of words) { const last = spans.at(-1); if (last && w.start - last[1] < 0.3) last[1] = Math.max(last[1], w.end); else spans.push([w.start, w.end]); }
   const target = new Float32Array(t.n).fill(1), low = undb(-depth);
@@ -365,7 +367,7 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
     const r = renderTrack(decode(external.file, RATE, external.plan.stretch || 1), external.plan);
     music.L.set(r.L); music.R.set(r.R);
     if (external.plan.arrange) external.measured = measureArrangement(r, external.plan, RATE); // 1 s each side of every join, jumps over 6 dB
-    duck(music, words);
+    duck(music, words, duckDepth(p0));
     const pl = external.plan, an = external.an;
     trackInfo = `"${external.name}" · ${pl.bpm.toFixed(1)} bpm, confidence ${an.confidence.toFixed(2)}${pl.usable ? '' : ' (low — no clear pulse: trust the sections, not the beats)'}${pl.overridden ? ' · bpm set by FM.music' : ''}${pl.arrange ? ' · re-cut to the film' : pl.start > 0 ? ` · from ${pl.start.toFixed(1)}s` : ''}${pl.looped ? ' · looped on bar lines' : ''}${pl.stretch && pl.stretch !== 1 ? ` · stretched ×${pl.stretch.toFixed(3)}` : ''} ${pl.arrange && pl.arrange.endingKind !== 'fade' ? ` · ends ${pl.arrange.endingKind === 'button' ? 'on a button hit' : `on the track's own ${pl.arrange.ending.type}`}` : ` · fades out ${pl.fade.from.toFixed(1)}→${pl.duration.toFixed(1)}s`}`;
   } else if (musicOn && score) {
@@ -376,7 +378,7 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
     applyGain(music, automate({ ...p, drop: null, end: null }, hits)); // the score writes its own breaths and endings; big hits still duck it
     if (composed.perf.end > p.duration - 0.3) { const f = Math.min(1.2, p.duration * 0.1); for (let i = 0; i < music.n; i++) { const g = Math.min(1, (p.duration - i / RATE) / f); music.L[i] *= g; music.R[i] *= g; } }
     balanceLows(music);
-    duck(music, words);
+    duck(music, words, duckDepth(p0));
   } else if (musicOn) {
     const r = rng(`music:${p.style}:${p.seed}:${p.bpm}`);
     const bus = Object.fromEntries(['pad', 'bass', 'drums', 'keys', 'arp', 'lead'].map((k) => [k, new Track(p.duration)]));
@@ -397,7 +399,7 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
     for (let i = 0; i < music.n; i++) { const t = i / RATE, g = Math.min(1, t / 0.03, fade ? (p.duration - t) / fade : 1); music.L[i] *= g; music.R[i] *= g; }
     master(p, music.L, music.R, r);
     balanceLows(music);
-    duck(music, words);
+    duck(music, words, duckDepth(p0));
   }
   const fx = new Track(p.duration);
   renderSfx(p, hits, fx);
@@ -405,7 +407,8 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
   reverb(fx.L, fx.R, Math.max(0.08, mw * 0.6), ms); // the effects live in the music's room
 
   // Levels: music -18 LUFS, master -14 LUFS; under narration the bed sits ~12 LU below the voice.
-  const musicTarget = voiced ? (voiceLufs != null && isFinite(voiceLufs) ? voiceLufs - 12 : -28) : -18;
+  const bed = p0.music?.bed != null && isFinite(Number(p0.music.bed)) ? Math.min(0, Number(p0.music.bed)) : -12; // FM.music({ bed: dB }): the music's level under the voice
+  const musicTarget = voiced ? (voiceLufs != null && isFinite(voiceLufs) ? voiceLufs + bed : -16 + bed) : -18;
   const ml = musicOn ? loudness(music.L, music.R) : -Infinity;
   if (isFinite(ml)) music.scale(undb(musicTarget - ml));
   // Over a real track effects are 8 dB lighter by default (FM.music({ sfx: dB })), one per cut at most.
@@ -558,7 +561,7 @@ export async function sound(project, opts = {}, log = () => {}) {
   if (musicOn && !trackInfo && !composed) lines.push('hint     the music is synthesized and it shows. Write a score for this film (an fm-score, skill/references/music.md) or use a real track: `fm sound --music <file>`. The built-in generator is the fallback — say so when you deliver.');
   if (!musicOn) lines.push('warning  no music: effects alone sound like a slideshow with clicks. Deliver with a score (fm-score) or a track (fm sound --music <file>) unless the user asked for silence.');
   lines.push(hits.length ? `effects  ${hits.length} hits: ${Object.entries(counts).map(([k, v]) => `${k}×${v}`).join(', ')}${trackInfo ? ` · ${sfxOffset} dB under the track (FM.music({ sfx }) to change) — one effect per cut at most` : ''}` : 'effects  none — mark the moments that land with FM.sfx(name, at) (fm sound --list); a film without hits sounds like a slideshow');
-  if (voiceTag) lines.push(`voice    music ducked −10 dB and carved around 2 kHz under ${words.length ? `${words.length} words` : `${spoken.length} stretch${spoken.length === 1 ? '' : 'es'} of speech`}; bed ${musicTarget.toFixed(1)} LUFS${voiceLufs != null ? ` (voice ${voiceLufs.toFixed(1)})` : ''}`);
+  if (voiceTag) lines.push(`voice    ${duckDepth(p0) > 0 ? `music ducked −${duckDepth(p0)} dB and carved around 2 kHz` : 'music kept at one level (FM.music({ duck: 0 }))'} under ${words.length ? `${words.length} words` : `${spoken.length} stretch${spoken.length === 1 ? '' : 'es'} of speech`}; bed ${musicTarget.toFixed(1)} LUFS${voiceLufs != null ? ` (voice ${voiceLufs.toFixed(1)})` : ''}`);
   lines.push(`took     ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   mkdirSync(project.om, { recursive: true });
   writeFileSync(memo, JSON.stringify({ key, wav: stamp(wav), duration: p.duration, hits: hits.map((h) => r3(h.at)), report: lines.join('\n') }));
