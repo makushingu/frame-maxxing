@@ -4,8 +4,8 @@
 // Every take is audited (NaN, silence, clipping, DC, edges, clicks, a cut tail, digital silence inside) and rendered
 // again with another seed when it fails; finish() cuts the rumble, fades the edges and trims the silent tail.
 // Designs measured against earshot (MIT, Leonxlnx/earshot) film effects: rounded air swells, sub-led hits.
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof, noise, osc, partials, peakTo, reverse, rng, shape, sinp, undb } from './dsp.js';
 import { saturate } from './fx.js';
 import { FmError } from './project.js';
@@ -280,6 +280,7 @@ export async function sfxCommand(words, flags = {}) {
     const tp = truePeak([L, R]), lu = lufsMax([L, R]), g = Math.min(CEIL - tp, CAP - lu);
     const T = { n: L.length, L: L.map((v) => v * undb(g)), R: R.map((v) => v * undb(g)) };
     const file = n > 1 ? base.replace(/(\.wav)?$/i, `-${i + 1}.wav`) : base;
+    mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, toWav(T, bits));
     lines.push(`${file}: ${m.pick} (${f2(T.n / RATE)} s, hit at ${f2(t.lead)} s, peak ${(tp + g).toFixed(1)} dBTP, ${(lu + g).toFixed(1)} LUFS-M, ${t.warnings.length ? `not clean: ${t.warnings.map((w) => w.msg).join('; ')}` : 'clean'}, seed ${t.seed}${t.tries > 1 ? `, ${t.tries} tries` : ''}, rendered in ${ms} ms)`);
   }

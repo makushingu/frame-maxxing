@@ -95,3 +95,20 @@ test('inbox folds comment → claim → done', () => {
   assert.equal(pending(p).length, 0);
   assert.throws(() => addComment(p, { text: '  ' }), /empty/);
 });
+
+test('studio: serves the project but never .fm/, also through an encoded "..", and refuses a POST without its token', async () => {
+  const { startStudio } = await import('../src/server.js');
+  const p = tmpProject();
+  addComment(p, { text: 'private' });
+  const s = await startStudio(p, { port: 0 });
+  try {
+    const get = (path) => fetch(new URL(path, s.url)).then((r) => r.status);
+    assert.equal(await get('/p/index.html'), 200);
+    assert.equal(await get('/p/.fm/inbox.jsonl'), 404);
+    assert.equal(await get('/p/x%2f..%2f.fm/inbox.jsonl'), 404);
+    assert.equal(await get('/out/..%2f.fm/inbox.jsonl'), 404);
+    assert.equal(await get('/p/..%2f..%2fetc/passwd'), 403);
+    assert.equal(await get('/p/%E0%A4%A'), 400);
+    assert.equal((await fetch(new URL('/api/undo', s.url), { method: 'POST' })).status, 403);
+  } finally { s.close(); }
+});

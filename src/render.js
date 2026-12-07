@@ -94,6 +94,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
   const picture = join(tmp, format === 'gif' ? 'picture.mp4' : `picture.${format}`);
   const stats = {};
   let enc = null;
+  const stopSound = new AbortController(); // a render that fails must not leave the sound encoder running
   try {
     const duration = film.info.duration;
     const frames = Math.round(duration * fps);
@@ -135,7 +136,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     // An overlay goes on top of an edit that already has the sound; a GIF has none.
     const withSound = box.sound && !transparent ? tracks : [];
     const soundFile = box.sound && join(tmp, box.sound.file);
-    const sound = withSound.length ? encodeAudio(withSound, soundFile, { duration, codec: box.sound.codec }).then(async (r) => {
+    const sound = withSound.length ? encodeAudio(withSound, soundFile, { duration, codec: box.sound.codec, signal: stopSound.signal }).then(async (r) => {
       // a single wrapped file must come out as loud as it went in (checked on the encoded track, while the picture renders)
       r.loudness = checkLoudness(soundFile, withSound.length === 1 ? withSound.map((t) => t.file) : []);
       return r;
@@ -257,6 +258,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     return { out, stats, frames };
   } catch (e) {
     try { enc?.kill('SIGKILL'); } catch { /* gone */ }
+    stopSound.abort();
     throw e;
   } finally {
     if (process.env.FM_CPU) { // measuring: CPU seconds of every browser process group and the encoder
@@ -304,7 +306,8 @@ export function nextOutput(project, ext) {
 // sound is dropped because the edit underneath already has it; and the result is checked for alpha.
 export async function render(project, { format, fps, out, transparent = false, blur = 1, video = 'extract', workers, frameFormat, tune = {}, allowPageErrors = false, prepare = null, onLog = () => {}, onNote = onLog, onWarn = () => {} } = {}) {
   const { html } = readSource(project);
-  format = format || (transparent ? 'mov' : 'mp4');
+  // --out film.gif with no --format: the extension says it
+  format = format || FORMATS.find((f) => out?.toLowerCase().endsWith('.' + f)) || (transparent ? 'mov' : 'mp4');
   // Default to the frame rate the composition asks for (data-fps on the root), else 30.
   const rootTag = /<[a-z][\w-]*\b[^>]*\sdata-composition-id\s*=[^>]*>/i.exec(html)?.[0] || '';
   fps = Number(fps || /\sdata-fps\s*=\s*["']?(\d+)/.exec(rootTag)?.[1] || 30);

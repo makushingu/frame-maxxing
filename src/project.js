@@ -65,8 +65,12 @@ export function snapshot(project, html, label = 'edit') {
   const names = listHistory(project);
   const last = names.at(-1);
   if (last && sha(readFileSync(join(dir, last))) === sha(html)) return last; // nothing new to keep
-  const name = String(names.length ? Number(last.slice(0, 6)) + 1 : 1).padStart(6, '0') + '.html';
-  writeFileSync(join(dir, name), html);
+  // claimed exclusively: the studio watcher and a write landing together must not overwrite each other's version
+  let n = names.length ? Number(last.slice(0, 6)) + 1 : 1, name;
+  for (;; n++) {
+    name = String(n).padStart(6, '0') + '.html';
+    try { writeFileSync(join(dir, name), html, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
   const entry = { at: new Date().toISOString(), snapshot: name, label, token: sha(html) };
   writeFileSync(join(project.om, 'history.jsonl'), JSON.stringify(entry) + '\n', { flag: 'a' });
   return name;

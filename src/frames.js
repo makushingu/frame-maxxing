@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FmError, readJson } from './project.js';
 
@@ -93,5 +93,5 @@ async function extract(file, { dir, pts, count, ext, format, matrix, first, onLo
   writeFileSync(join(tmp, 'done'), JSON.stringify({ file, count, first, matrix }));
   rmSync(dir, { recursive: true, force: true });
   renameSync(tmp, dir);
-  onLog(`frames   ${file.split('/').pop()}: ${count} frames`);
+  onLog(`frames   ${basename(file)}: ${count} frames`);
 }

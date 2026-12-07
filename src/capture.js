@@ -31,9 +31,10 @@ export async function openFilm(file, { chrome = findChrome(), transport = 'pipe'
   const dim = (n, d) => Number(new RegExp(`data-${n}\\s*=\\s*["']?(\\d+)`, 'i').exec(root)?.[1]) || d;
   const [width, height] = size || [dim('width', 1920), dim('height', 1080)];
 
-  const conn = await launch(chrome, { transport, args: [`--window-size=${width},${height}`, ...chromeArgs] });
+  let conn;
+  try { conn = await launch(chrome, { transport, args: [`--window-size=${width},${height}`, ...chromeArgs] }); } catch (e) { if (scratch) rmSync(scratch, { recursive: true, force: true }); throw e; }
   const errors = [];
-  let page;
+  let page, info;
   try {
     page = await newPage(conn);
     page.on('Runtime.exceptionThrown', (p) => errors.push(`pageerror: ${p.exceptionDetails?.exception?.description?.split('\n')[0] || p.exceptionDetails?.text}`));
@@ -47,7 +48,8 @@ export async function openFilm(file, { chrome = findChrome(), transport = 'pipe'
     const loaded = new Promise((ok) => page.on('Page.loadEventFired', ok));
     const nav = await page.send('Page.navigate', { url: pathToFileURL(target).href });
     if (nav.errorText) throw new FmError(`could not open ${file}: ${nav.errorText}`);
-    await loaded;
+    let timer; // a page whose load event never comes (a resource that hangs) fails instead of waiting forever
+    try { await Promise.race([loaded, new Promise((_, fail) => { timer = setTimeout(() => fail(new FmError(`${file} did not finish loading within ${bootTimeout / 1000} s`)), bootTimeout); })]); } finally { clearTimeout(timer); }
     // The start-up handshake: ready, or a reason it cannot start.
     const state = await page.evaluate(`new Promise((ok) => { const t0 = Date.now(); (function poll() {
       if (window.__fmReady === true) return ok({ ready: true });
@@ -55,12 +57,12 @@ export async function openFilm(file, { chrome = findChrome(), transport = 'pipe'
       if (Date.now() - t0 > ${bootTimeout}) return ok({ failed: 'the page never became ready' });
       setTimeout(poll, 20); })(); })`, { ms: bootTimeout + 5000 });
     if (state.failed) throw new FmError(`the composition did not start: ${state.failed}${errors.length ? `\n  ${errors.slice(0, 5).join('\n  ')}` : ''}`);
+    info = await page.evaluate('window.__fmEngine.info()');
   } catch (e) {
     await conn.close();
     if (scratch) rmSync(scratch, { recursive: true, force: true });
     throw e;
   }
-  const info = await page.evaluate('window.__fmEngine.info()');
   onLog(`browser  ${chrome} (${conn.transport})`);
 
   let stalls = 0;

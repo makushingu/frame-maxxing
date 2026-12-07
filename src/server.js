@@ -3,7 +3,7 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync, watch } from 'node:fs';
-import { extname, join, normalize, relative, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FmError, listHistory, readSource, scan, readVariables, setVariables, snapshot, undo, writeSource } from './project.js';
 import { addComment, comments, setStatus } from './inbox.js';
@@ -86,7 +86,8 @@ export function startStudio(project, { port = 4848, host = '127.0.0.1', lang = p
       const hostOk = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`].includes(req.headers.host);
       if (!hostOk) throw new FmError('invalid host', 403);
       const url = new URL(req.url, 'http://local');
-      const path = decodeURIComponent(url.pathname);
+      let path;
+      try { path = decodeURIComponent(url.pathname); } catch { throw new FmError('bad path'); }
 
       if (req.method === 'POST') {
         if (req.headers['x-fm-token'] !== csrf) throw new FmError('missing studio token', 403);
@@ -126,11 +127,10 @@ export function startStudio(project, { port = 4848, host = '127.0.0.1', lang = p
       }
       if (STATIC[path]) return serveFile(res, STATIC[path]);
       if (path.startsWith('/_fm/')) return serveFile(res, safeJoin(join(PKG, 'studio'), path.slice(5)));
-      if (path.startsWith('/out/')) return serveFile(res, safeJoin(project.root, path.slice(1)));
+      if (path.startsWith('/out/')) return serveFile(res, safeJoin(project.root, path.slice(1), true));
       if (path.startsWith('/p/')) {
         const rel = path.slice(3) || 'index.html';
-        if (rel.startsWith('.fm/')) throw new FmError('not served', 404);
-        return serveFile(res, safeJoin(project.root, rel), rel === 'index.html');
+        return serveFile(res, safeJoin(project.root, rel, true), rel === 'index.html');
       }
       throw new FmError('not found', 404);
     } catch (e) {
@@ -147,9 +147,11 @@ export function startStudio(project, { port = 4848, host = '127.0.0.1', lang = p
   });
 }
 
-function safeJoin(base, rel) {
-  const full = normalize(join(base, rel));
-  if (relative(base, full).startsWith('..') || full === base) throw new FmError('outside project', 403);
+// A file under base, never outside it; noFm: and never in .fm/ (checked after normalising: "x/../.fm" or ".fm\\" on Windows)
+function safeJoin(base, rel, noFm = false) {
+  const full = normalize(join(base, rel)), r = relative(base, full);
+  if (!r || r === '..' || r.startsWith('..' + sep) || isAbsolute(r)) throw new FmError('outside project', 403);
+  if (noFm && r.split(sep)[0] === '.fm') throw new FmError('not served', 404);
   return full;
 }
 

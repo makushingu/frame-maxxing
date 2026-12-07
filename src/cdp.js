@@ -48,7 +48,8 @@ export async function launch(exe, { transport = 'pipe', args = [], timeout = 30_
   // Chrome refuses to run as root with its sandbox (containers, CI); nothing else about the render changes
   const root = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : [];
   const flags = [...CHROME_FLAGS, ...root, `--user-data-dir=${profile}`, ...args, 'about:blank'];
-  const conn = transport === 'websocket' ? await viaWebSocket(exe, flags, timeout) : viaPipe(exe, flags);
+  let conn;
+  try { conn = transport === 'websocket' ? await viaWebSocket(exe, flags, timeout) : viaPipe(exe, flags); } catch (e) { rmSync(profile, { recursive: true, force: true }); throw e; }
   conn.profile = profile;
   const forget = cleanupOnInterrupt(() => { conn._reap(); rmSync(profile, { recursive: true, force: true }); });
   const close = conn.close;
@@ -138,20 +139,30 @@ async function viaWebSocket(exe, flags, timeout) {
   let err = '';
   child.stderr.on('data', (b) => { err = (err + b).slice(-2000); });
   // Chrome writes the port and browser path into <profile>/DevToolsActivePort — more robust than parsing stderr.
-  const endpoint = await new Promise((resolve, reject) => {
-    const file = join(profile, 'DevToolsActivePort');
-    const t0 = Date.now();
-    const timer = setInterval(() => {
-      if (existsSync(file)) {
-        const [port, path] = readFileSync(file, 'utf8').split('\n');
+  let ws;
+  try {
+    const endpoint = await new Promise((resolve, reject) => {
+      const file = join(profile, 'DevToolsActivePort');
+      const t0 = Date.now();
+      const timer = setInterval(() => {
+        const [port, path] = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : [];
         if (port && path) { clearInterval(timer); resolve(`ws://127.0.0.1:${port}${path}`); }
-      } else if (Date.now() - t0 > timeout) { clearInterval(timer); reject(new CdpError('Chrome did not open its debugging port')); }
-    }, 50);
-    child.on('exit', (code) => { clearInterval(timer); reject(new CdpError(`Chrome exited (${code}): ${err.trim().split('\n').pop()}`)); });
-    child.on('error', (e) => { clearInterval(timer); reject(new CdpError(`could not start Chrome: ${e.message}`)); });
-  });
-  const ws = new WebSocket(endpoint);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new CdpError(`could not connect to ${endpoint}`)); });
+        else if (Date.now() - t0 > timeout) { clearInterval(timer); reject(new CdpError('Chrome did not open its debugging port')); }
+      }, 50);
+      child.on('exit', (code) => { clearInterval(timer); reject(new CdpError(`Chrome exited (${code}): ${err.trim().split('\n').pop()}`)); });
+      child.on('error', (e) => { clearInterval(timer); reject(new CdpError(`could not start Chrome: ${e.message}`)); });
+    });
+    ws = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new CdpError(`could not connect to ${endpoint} in time`)), timeout);
+      ws.onopen = () => { clearTimeout(timer); resolve(); };
+      ws.onerror = () => { clearTimeout(timer); reject(new CdpError(`could not connect to ${endpoint}`)); };
+    });
+  } catch (e) { // a browser that never answered is not left running
+    try { process.kill(process.platform === 'win32' ? child.pid : -child.pid, 'SIGKILL'); } catch { /* gone */ }
+    try { ws?.close(); } catch { /* closed */ }
+    throw e;
+  }
   const conn = core(child, (s) => ws.send(s), {
     transport: 'websocket',
     stderrTail: () => err.trim().split('\n').pop(),

@@ -68,12 +68,12 @@ export function muxAudio(video, tracks, out, { duration, bitrate = '256k' } = {}
 
 // The sound track on its own, encoded while the picture is still rendering (the renderer then only copies streams).
 // codec: ffmpeg audio codec arguments for the target container. Resolves to { mode, tracks } ('none' writes nothing).
-export function encodeAudio(tracks, out, { duration, codec = ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'] } = {}) {
+export function encodeAudio(tracks, out, { duration, codec = ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'], signal } = {}) {
   tracks = tracks.filter((t) => t.file);
   if (!tracks.length) return Promise.resolve({ mode: 'none', tracks: 0 });
   const t = placeTracks(tracks, duration, 0);
   return new Promise((ok, fail) => {
-    const child = spawn('ffmpeg', ['-v', 'error', '-y', ...t.inputs, ...t.map, '-vn', ...codec, '-t', String(t.length), out], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn('ffmpeg', ['-v', 'error', '-y', ...t.inputs, ...t.map, '-vn', ...codec, '-t', String(t.length), out], { stdio: ['ignore', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' });
     let err = '';
     child.stderr.on('data', (b) => { err += b; });
     child.on('error', (e) => fail(new FmError(`could not start ffmpeg: ${e.message}`)));
