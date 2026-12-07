@@ -1,0 +1,8 @@
+{
+  "tiktok":   { "size": [1080, 1920], "fps": 30, "max": 600, "lufs": -14 },
+  "reels":    { "size": [1080, 1920], "fps": 30, "max": 180, "lufs": -14 },
+  "shorts":   { "size": [1080, 1920], "fps": 30, "max": 180, "lufs": -14 },
+  "youtube":  { "size": [1920, 1080], "fps": 30, "max": null, "lufs": -14 },
+  "x":        { "size": [1920, 1080], "fps": 30, "max": 140, "lufs": -14 },
+  "linkedin": { "size": [1080, 1350], "fps": 30, "max": 600, "lufs": -14 }
+}

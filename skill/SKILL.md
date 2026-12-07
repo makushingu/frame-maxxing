@@ -28,6 +28,7 @@ The bar: someone who never heard of the product watches once, sound on, and want
 | `fm studio [dir]` | live preview for the user; comments land in the inbox |
 | `fm inbox --wait` · `fm look <id>` · `fm done <id> --note` | the comment loop |
 | `fm vars` · `fm set k=v` · `fm scan` · `fm undo` | variables, project map, history |
+| `fm cut silences\|words\|segments\|fit <video>` | real footage: cut pauses, fillers, ranges; reframe (`--preset`) |
 
 ## Workflow
 
@@ -40,7 +41,7 @@ Each step produces something cheap to check before the next, more expensive one.
    **Gate:** `materials.md` exists, or the report will say why not.
 
 3. **Plan.** Write `treatment.md`: the idea, the hook (0-3 s), the structure, a beat sheet with one row per scene (`id`, start-end in seconds, what is seen, what is read, camera, exit), the energy contour, the music (world · bpm · key · band, or the track), the hits. Scene ids become `scene:<id>` labels. Fit the length to whole bars of the music when you can. (direction.md)
-   **Gate:** every text has its reading time; the hook reads by 3 s; the peak has a stop before it. Short loops may merge steps 1-3 into one message.
+   **Gate:** every text has its reading time; the hook reads by 3 s; the peak has a stop before it. Short loops may merge steps 1-3.
 
 4. **Build.** `fm new <dir>`, then write `index.html` to the contract (contract.md): variables, `data-fm-id`, scene labels, one paused timeline at `window.__timelines['<composition-id>']`. Build scene by scene; after each, `fm still <dir> --at <t>` at its settled frame and look at it.
    **Gate:** `fm check` shows 0 errors; each warning fixed or written down as a compromise.
@@ -101,3 +102,4 @@ Re-run `fm check` after a batch of edits, and `fm render` + `fm qa` before sayin
 | a score: choosing the world, ABC, instruments and kits, fitting to cuts | references/music.md (grooves in references/worlds/, form in references/scores/) |
 | sound effects: when to hit, motion-to-effect table, layering, mix levels | references/sound.md |
 | what `fm check` / `fm qa` measure, the critique pass, the delivery report | references/qa.md |
+| real footage (talking head, screen recording): cuts, reframing, EDL, timemap | references/footage.md |

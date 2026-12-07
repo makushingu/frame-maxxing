@@ -30,6 +30,9 @@ const HELP = `framemaxxing ${VERSION} — films made by your coding agent, edite
   fm samples [build]                    the real-instrument pack (~55 MB, CC0/CC-BY): status or build
   fm render [dir] [--format mp4|mov|webm|gif] [--fps n] [--blur n] [--transparent] [--silent]   export to out/
   fm qa [dir|video] [--sheet [fps]] [--loop] [--lufs -14] [--json]   measure a render: cuts vs plan, flashes, black, loudness, silences
+  fm cut silences|words|segments|fit <video> [-o out.mp4] [--preset tiktok|reels|shorts|youtube|x|linkedin] [--plan] [--json]
+                                        edit real footage: drop silences (--min --pad --db), filler words (--words w.json --drop),
+                                        ranges (--keep|--drop "0-3.2,5-9"), reframe (--aspect 9:16 --focus x,y | --blur-bg); writes an EDL + timemap
   fm doctor                             check Node, FFmpeg and Chrome
 
 Agent guide: skill/SKILL.md`;
@@ -270,6 +273,10 @@ async function main() {
       if (!pack) return out(`samples  none at ${packDir()} — music plays on synthesized instruments.\n         fm samples build   fetches the real-instrument pack once (piano, string sections, drum kits…)`);
       const ids = Object.keys(pack.instruments);
       return out(`samples  ${pack.dir}\n         ${ids.length} instruments: ${ids.join(' ')}\n         credits: ${pack.dir}/NOTICE.txt`);
+    }
+    case 'cut': {
+      const { cut } = await import('../src/cut.js');
+      return out(await cut(pos[0], pos[1], flags));
     }
     case 'doctor': return doctor();
 
