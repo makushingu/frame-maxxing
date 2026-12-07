@@ -97,6 +97,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
   try {
     const duration = film.info.duration;
     const frames = Math.round(duration * fps);
+    stats.scenes = Object.fromEntries(Object.entries(film.info.labels || {}).filter(([k]) => k.startsWith('scene:')));
     if (!(frames > 0)) throw new FmError('the composition has zero length');
     if (film.info.width % 2 || film.info.height % 2) throw new FmError(`${film.info.width}x${film.info.height}: video needs an even width and height`);
     const count = Math.max(1, Math.min(films.length, Math.ceil(frames / 30)));
@@ -338,7 +339,7 @@ export async function render(project, { format, fps, out, transparent = false, b
   const { token } = readSource(project); // what was rendered: the source after the sound refresh
   onLog(`done     ${r.frames} frames in ${r.stats.renderSeconds.toFixed(1)}s (${(r.frames / r.stats.renderSeconds).toFixed(1)} fps), total ${r.stats.totalSeconds.toFixed(1)}s, workers ${r.stats.workers}, sound ${r.stats.audio}${r.stats.loudness?.lufs != null ? `, ${r.stats.loudness.lufs} LUFS` : ''}`);
   mkdirSync(project.om, { recursive: true });
-  writeFileSync(join(project.om, 'renders.jsonl'), JSON.stringify({ at: new Date().toISOString(), out: target, token, fps, format, video, workers: r.stats.workers, seconds: r.stats.totalSeconds, ...(blur > 1 ? { blur } : {}), ...(transparent ? { transparent: true } : {}) }) + '\n', { flag: 'a' });
+  writeFileSync(join(project.om, 'renders.jsonl'), JSON.stringify({ at: new Date().toISOString(), out: target, token, fps, format, video, workers: r.stats.workers, seconds: r.stats.totalSeconds, scenes: r.stats.scenes, ...(blur > 1 ? { blur } : {}), ...(transparent ? { transparent: true } : {}) }) + '\n', { flag: 'a' });
   return target;
 }
 

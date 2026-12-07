@@ -8,17 +8,24 @@ import { FmError } from './project.js';
 const ff = (args) => spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { encoding: 'utf8', maxBuffer: 64 << 20 });
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
-// Integrated loudness (LUFS) and true peak (dBTP) of the first audio stream; null when there is none.
-export function loudness(file) {
-  const r = spawnSync('ffmpeg', ['-nostats', '-hide_banner', '-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
-  const tail = (r.stderr || '').split('Summary:').pop();
-  const I = /\bI:\s+(-?[\d.]+|-inf)\s+LUFS/.exec(tail)?.[1];
-  const P = /Peak:\s+(-?[\d.]+|-inf)\s+dBFS/.exec(tail)?.[1];
-  if (I == null || I === '-inf') return null;
-  return { lufs: Number(I), peak: P == null ? null : Number(P) };
+// Integrated loudness (LUFS), loudness range (LU) and true peak (dBTP) from what ebur128=peak=true prints at the end.
+export function ebur128(log) {
+  const i = (log || '').lastIndexOf('Summary:');
+  if (i < 0) return null;
+  const tail = log.slice(i), num = (re) => { const v = re.exec(tail)?.[1]; return v == null ? null : v === '-inf' ? -Infinity : Number(v); };
+  const lufs = num(/\bI:\s+(-?[\d.]+|-inf)\s+LUFS/);
+  return lufs == null || lufs === -Infinity ? null : { lufs, lra: num(/LRA:\s+(-?[\d.]+)\s+LU\b/), peak: num(/Peak:\s+(-?[\d.]+|-inf)\s+dBFS/) };
 }
 
-export const hasAudio = (file) => spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim() === 'audio';
+// The first audio stream's loudness; null when there is none (or it is silent).
+export function loudness(file) {
+  if (!hasAudio(file)) return null;
+  const r = spawnSync('ffmpeg', ['-nostats', '-hide_banner', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true:framelog=verbose', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (r.status !== 0) throw new FmError(`could not measure the loudness of ${file}: ${(r.stderr || '').trim().split('\n').pop()}`);
+  return ebur128(r.stderr);
+}
+
+export const hasAudio = (file) => (spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout || '').trim() === 'audio';
 
 const amixNormalizes = () => /normalize/.test(spawnSync('ffmpeg', ['-hide_banner', '-h', 'filter=amix'], { encoding: 'utf8' }).stdout || '');
 

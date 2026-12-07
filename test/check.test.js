@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChrome } from '../src/browser.js';
-import { checkPage, checkSource } from '../src/check.js';
+import { checkPage, checkSource, words } from '../src/check.js';
 import { makeFilm } from './fixture-film.js';
 
 const codes = (found, level) => found.filter((f) => !level || f.level === level).map((f) => f.code);
@@ -69,4 +69,20 @@ test('check (page): whitespace between tags does not judge a parent by its hidde
   const { project } = makeFilm({ sound: false, video: false, body: '<div id="end">\n  <h1 style="position:absolute;left:200px;top:120px;margin:0;font-size:30px;white-space:nowrap;opacity:0">a long closing title</h1>\n  <p style="position:absolute;left:200px;top:150px;margin:0;opacity:0">and a subtitle</p>\n</div>' });
   const found = await checkPage(project, { samples: 4 });
   assert.deepEqual(found.filter((f) => /^text-|low-contrast/.test(f.code)), [], JSON.stringify(found));
+});
+
+test('check (page): text shown too briefly to read, and no text in the first 3 s, are warned about', { skip: !findChrome() && 'no Chrome' }, async () => {
+  assert.equal(words('three little words here'), 4);
+  assert.equal(words('你好世界 ok'), 3);
+  // #t says nothing until 3.6 s; four words flash for 0.3 s at 3.2 s
+  const show = 'const seek = window.__timelines.film.seek; window.__timelines.film.seek = (t) => { seek(t); document.getElementById("t").style.opacity = t >= 3.6 ? 1 : 0; document.getElementById("brief").style.opacity = t >= 3.2 && t < 3.5 ? 1 : 0; };';
+  const { project } = makeFilm({ sound: false, video: false, duration: 5, body: '<div id="brief" style="position:absolute;left:10px;top:40px">three little words here</div>', script: show });
+  const found = await checkPage(project, { samples: 6 });
+  const read = found.filter((f) => f.code === 'read-time');
+  assert.equal(read.length, 1, JSON.stringify(found));
+  assert.match(read[0].message, /#brief .*4 words need 1\.7s/);
+  assert.ok(codes(found).includes('no-hook'));
+  // the same film read at 20 words a second has time enough; a film with its title from the start has a hook
+  assert.ok(!codes(await checkPage(project, { samples: 6, readRate: 20, readPad: 0 })).includes('read-time'));
+  assert.ok(!codes(await checkPage(makeFilm({ sound: false, video: false, duration: 5 }).project, { samples: 6 })).includes('no-hook'));
 });

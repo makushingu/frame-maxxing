@@ -2,11 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { qa, sheet } from '../src/qa.js';
+import { qa, renderScenes, report, sheet } from '../src/qa.js';
+import { FmError } from '../src/project.js';
 
 globalThis.window = {};
 globalThis.document = { querySelector: () => null };
@@ -56,14 +57,17 @@ test('fm qa finds a single-frame pop, a hard cut and dead time', { skip: !has &&
   assert.ok(r.dead.some((d) => d.from >= 1.9 && d.seconds >= 2), JSON.stringify(r.dead));
 });
 
-test('fm qa loop check: a cycle matches, a one-way move does not', { skip: !has && 'no ffmpeg' }, () => {
+test('fm qa loop check: a cycle matches, a one-way move does not, a last frame repeating the first is a held frame', { skip: !has && 'no ffmpeg' }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'fm-qa-'));
   // overlay re-evaluates x every frame (drawbox does not)
   const moving = (x, out) => ff(['-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30:d=2', '-f', 'lavfi', '-i', 'color=c=white:s=40x60:r=30:d=2',
     '-filter_complex', `[0][1]overlay=x='${x}':y=60:eval=frame`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, out)]);
-  moving('140+100*sin(2*PI*t*30/59)', 'loop.mp4');
+  moving('140+100*sin(2*PI*t/2)', 'loop.mp4');
+  moving('140+100*sin(2*PI*t*30/59)', 'held.mp4');
   moving('t*120', 'oneway.mp4');
   assert.equal(qa(join(dir, 'loop.mp4'), { loop: true }).loop.seamless, true);
+  const held = qa(join(dir, 'held.mp4'), { loop: true }).loop;
+  assert.ok(held.duplicate && !held.seamless, JSON.stringify(held));
   assert.equal(qa(join(dir, 'oneway.mp4'), { loop: true }).loop.seamless, false);
 });
 
@@ -98,4 +102,39 @@ test('fm qa --sheet tiles the film at a steady rate and says which seconds each 
   assert.deepEqual(s.sheets.map((x) => [x.from, x.to]), [[0, 3], [3, 5]]);
   const again = sheet(join(dir, 'a.mp4'), join(dir, 'sheets'), { fps: 2, cols: 4, rows: 3 });
   assert.equal(again.files.length, 1, 'sheets of an earlier run are replaced, not mixed in');
+});
+
+test('fm qa: flashes, black stretches, scene labels against the cuts, loudness and silences', { skip: !has && 'no ffmpeg' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fm-qa-more-'));
+  // 1 s black, then 3 s of test card that strobes white 5 times a second from 2 s; a tone with a 1 s hole at 1.5 s
+  ff(['-f', 'lavfi', '-i', 'color=black:s=320x180:r=30:d=1', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=3', '-f', 'lavfi', '-i', 'sine=f=440:d=4',
+    '-filter_complex', "[0][1]concat=n=2:v=1:a=0,drawbox=x=0:y=0:w=320:h=180:c=white:t=fill:enable='gte(t,2)*lt(mod(n,6),3)'[v];[2]volume=0.5,volume=0:enable='between(t,1.5,2.5)'[a]",
+    '-map', '[v]', '-map', '[a]', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(dir, 'a.mp4')]);
+  const r = qa(join(dir, 'a.mp4'), { scenes: { 'scene:a': 0, 'scene:b': 1, 'scene:c': 1.5 } });
+  assert.ok(r.flashes.perSecond > 3, JSON.stringify(r.flashes));
+  assert.ok(r.black.some((x) => x.from === 0 && Math.abs(x.to - 1) < 0.1), JSON.stringify(r.black));
+  assert.deepEqual(r.plan.scenes.map((x) => [x.name, x.off]), [['scene:b', 0], ['scene:c', null]]);
+  assert.ok(r.sound.lufs < -14 && r.sound.peak < -1 && r.sound.lra != null, JSON.stringify(r.sound));
+  assert.ok(r.sound.silences.some((x) => Math.abs(x.from - 1.5) < 0.1 && Math.abs(x.seconds - 1) < 0.1), JSON.stringify(r.sound.silences));
+  const text = report(r);
+  for (const k of ['luminance flashes', 'black for', 'no cut at scene:c', 'raise the master', 'silent for']) assert.ok(text.includes(k), k);
+  // a calm, silent film: no flash, no black, no audio stream; a file that is not a video is an error, not a crash
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=2', '-pix_fmt', 'yuv420p', join(dir, 'b.mp4')]);
+  const b = qa(join(dir, 'b.mp4'));
+  assert.equal(b.flashes.perSecond, 0);
+  assert.deepEqual([b.black, b.sound], [[], null]);
+  assert.match(report(b), /no audio stream/);
+  writeFileSync(join(dir, 'bad.mp4'), 'not a video');
+  assert.throws(() => qa(join(dir, 'bad.mp4')), FmError);
+  ff(['-f', 'lavfi', '-i', 'sine=d=1', join(dir, 'tone.m4a')]);
+  assert.throws(() => qa(join(dir, 'tone.m4a')), /no video stream/);
+});
+
+test('fm qa reads the scene labels of a render from the render log', () => {
+  const om = join(mkdtempSync(join(tmpdir(), 'fm-qa-log-')), '.fm');
+  mkdirSync(om);
+  writeFileSync(join(om, 'renders.jsonl'), [{ out: '/x/a-v1.mp4', scenes: { 'scene:a': 0 } }, { out: '/x/a-v2.mp4' }, { out: '/x/a-v1.mp4', scenes: { 'scene:a': 0, 'scene:b': 2 } }].map((x) => JSON.stringify(x)).join('\n') + '\n');
+  assert.deepEqual(renderScenes(om, '/x/a-v1.mp4'), { 'scene:a': 0, 'scene:b': 2 });
+  assert.equal(renderScenes(om, '/x/a-v2.mp4'), null);
+  assert.equal(renderScenes(join(om, 'none'), '/x/a-v1.mp4'), null);
 });

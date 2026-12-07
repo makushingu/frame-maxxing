@@ -2,7 +2,8 @@
 //   source   reads index.html without a browser (milliseconds): structure, scripts that do not parse, variables,
 //            files that are not there, motion that is not a function of time, layout properties being tweened
 //   page     opens the film in Chrome and samples frames: page errors, length bookkeeping, text that is cut off,
-//            covered or unreadable, blank first/last frames, and whether a frame depends on what was played before it
+//            covered or unreadable, blank first/last frames, text held too briefly to read, no text in the first
+//            seconds (the hook), and whether a frame depends on what was played before it
 // Errors stop a render from being right; warnings are things to look at. Layout findings can be waived per element
 // with data-layout-allow-occlusion, data-layout-allow-overflow and data-layout-allow-overlap.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -213,7 +214,28 @@ const LAYOUT = (t) => `(() => {
   return { issues: out, boxes: texts.map((t) => ({ name: t.name, text: t.text, x: t.r.left, y: t.r.top, w: t.r.width, h: t.r.height, large: t.size >= 24 || (t.bold && t.size >= 18.66) })) };
 })()`;
 
-export async function checkPage(project, { samples = 24, fps = 30, onLog = () => {} } = {}) {
+// Every text block on screen and fully opaque at this time, by a stable id per element (its text may change: a counter).
+const READABLE = `(() => {
+  const W = innerWidth, H = innerHeight, ids = window.__fmReadIds || (window.__fmReadIds = new WeakMap()), out = [], seen = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walker.nextNode());) {
+    const el = n.parentElement;
+    if (!el || seen.has(el) || !n.nodeValue.trim() || /^(SCRIPT|STYLE|NOSCRIPT|TITLE)$/.test(el.tagName)) continue;
+    seen.add(el);
+    let o = 1;
+    for (let e = el; e && e.nodeType === 1 && o >= 0.9; e = e.parentElement) { const s = getComputedStyle(e); o = s.display === 'none' || s.visibility === 'hidden' ? 0 : o * Number(s.opacity); }
+    const r = el.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    if (o < 0.9 || r.width < 2 || r.height < 2 || cx < 0 || cy < 0 || cx > W || cy > H) continue;
+    if (!ids.has(el)) ids.set(el, (window.__fmReadN = (window.__fmReadN || 0) + 1));
+    out.push({ id: ids.get(el), name: el.getAttribute('data-fm-id') ? '[' + el.getAttribute('data-fm-id') + ']' : el.id ? '#' + el.id : el.tagName.toLowerCase(), text: el.textContent.trim().replace(/\\s+/g, ' ') });
+  }
+  return out;
+})()`;
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+// Words a viewer reads; a CJK character counts as half a word (about 7 characters a second against 3.5 words).
+export const words = (s) => (s.match(CJK) || []).length / 2 + s.replace(CJK, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+export async function checkPage(project, { samples = 24, fps = 30, readRate = 3.3, readPad = 0.5, hookBy = 3, onLog = () => {} } = {}) {
   const found = [];
   const add = (level, code, message, t) => found.push({ level, code, message, ...(t != null ? { t: Math.round(t * 100) / 100 } : {}) });
   const film = await openFilm(project.index, { video: 'seek', shotFormat: 'png' });
@@ -255,7 +277,7 @@ export async function checkPage(project, { samples = 24, fps = 30, onLog = () =>
     const times = new Set([0, last]);
     for (const v of Object.entries(info.labels || {}).filter(([k]) => k.startsWith('scene:')).map(([, v]) => v)) { times.add(Math.min(last, v)); times.add(Math.min(last, v + 0.3)); }
     for (let i = 1; times.size < samples && i < samples; i++) times.add(Math.round((dur * i) / samples * fps) / fps);
-    const list = [...times].filter((t) => t >= 0 && t <= last).sort((a, b) => a - b).slice(0, Math.max(samples, 2));
+    const list = [...times].filter((t) => t >= 0 && t <= last).sort((a, b) => a - b);
     const seenIssue = new Map();
     let firstShot = null, lastShot = null;
     for (const t of list) {
@@ -276,6 +298,28 @@ export async function checkPage(project, { samples = 24, fps = 30, onLog = () =>
     const sig = await film.evaluate('window.__fmEngine.signature ? window.__fmEngine.signature() : null');
     if (sig && sig.shown && !sig.shown.clear) add('warning', 'signature-covers', `the "Made with framemaxxing" signature finds no free corner in the last 1.2s and sits ${sig.shown.corner} over the film — leave one corner of the end frame clear, pin it with data-fm-signature="top-left" (or another corner) on the root, or switch it off with data-fm-signature="off"`, last);
     onLog(`sampled  ${list.length} frames`);
+
+    // reading time and the hook: which text is readable when, on a fine grid (no screenshots)
+    const step = Math.max(0.1, dur / 200), held = new Map();
+    let hook = null, k = 0;
+    for (; k * step <= last + 1e-6; k++) {
+      await film.seek(k * step);
+      for (const x of await film.evaluate(READABLE)) {
+        const h = held.get(x.id) || { ...x, from: k, at: -2, best: 0, bestFrom: k };
+        if (h.at !== k - 1) h.from = k;
+        h.at = k;
+        if (x.text.length > h.text.length) h.text = x.text;
+        if ((k - h.from + 1) * step > h.best) { h.best = (k - h.from + 1) * step; h.bestFrom = h.from; }
+        held.set(x.id, h);
+        if (hook == null && words(x.text) >= 1) hook = k * step;
+      }
+    }
+    for (const h of held.values()) {
+      const n = words(h.text), need = n / readRate + readPad;
+      if (n >= 1 && h.best < need - step / 2) add('warning', 'read-time', `${h.name} "${h.text.slice(0, 40)}" is readable for ${h.best.toFixed(1)}s — ${n} word${n === 1 ? '' : 's'} need ${need.toFixed(1)}s (${readRate} words a second + ${readPad}s): hold it longer or say less`, h.bestFrom * step);
+    }
+    if (dur > hookBy && (hook == null || hook > hookBy)) add('warning', 'no-hook', `no text on screen in the first ${hookBy}s${hook != null ? ` (the first at ${hook.toFixed(1)}s)` : ''} — most viewers start muted and decide in those seconds: say what this is early`, 0);
+    onLog(`read     ${k} times for reading holds`);
 
     // the same frame reached two ways: after everything above, and straight away in a fresh page
     cold = await openFilm(project.index, { video: 'seek', shotFormat: 'png' });

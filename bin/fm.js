@@ -31,8 +31,8 @@ const HELP = `framemaxxing ${VERSION} — motion graphics made by your coding ag
   fm render [dir] --blur [n]     motion blur: n subframes averaged per frame (default up to 8; fast moves stop strobing)
   fm render [dir] --silent       export without the "no soundtrack" warning
   fm render [dir] [--workers n] [--video extract|seek] [--frames jpg|png]   browsers at once (default: up to 8), how footage is read, the footage cache
-  fm check [dir] [--samples n] [--source] [--json]   before rendering: structure, scripts, files, motion rules, then sampled frames (cut-off, covered or low-contrast text, blank ends, history-dependent frames)
-  fm qa [dir|video] [--loop]     check a render: single-frame pops, dead time, hard cuts, motion curve, loop seam
+  fm check [dir] [--samples n] [--read-rate 3.3] [--source] [--json]   before rendering: structure, scripts, files, motion rules, then sampled frames (cut-off, covered or low-contrast text, blank ends, history-dependent frames, text held too briefly to read at n words a second, no text in the first 3 s)
+  fm qa [dir|video] [--loop] [--lufs -14] [--json]   check a render: pops, dead time, hard cuts against the scene labels, flashes, black stretches, motion curve, loop seam, loudness (EBU R128, true peak, range) and silences
   fm qa [dir|video] --sheet [fps]   also tile the render into contact sheets (default 4 frames a second) to read the film at a glance
   fm render [dir] --transparent  overlay for 剪映/Premiere: ProRes 4444 with alpha (or --format webm), no sound
   fm fork <dir> <newdir> --size 1080x1920   copy into a new frame size; the re-layout lands in the inbox
@@ -237,23 +237,24 @@ async function main() {
     case 'check': {
       const { check, report } = await import('../src/check.js');
       const project = openProject(pos[0] || '.');
-      const found = await check(project, { page: !flags.source, samples: flags.samples ? Number(flags.samples) : 24, onLog: (l) => process.stderr.write(l + '\n') });
+      const found = await check(project, { page: !flags.source, samples: flags.samples ? Number(flags.samples) : 24, ...(Number(flags['read-rate']) > 0 ? { readRate: Number(flags['read-rate']) } : {}), onLog: (l) => process.stderr.write(l + '\n') });
       if (found.some((f) => f.level === 'error')) process.exitCode = 1;
       return out(flags.json ? found : report(found, { root: project.root }));
     }
 
     case 'qa': {
-      // fm qa [dir|video] [--loop]: checks the newest render of a project, or a given video file.
-      const { qa, report, sheet, sheetReport } = await import('../src/qa.js');
-      let file = pos[0] || '.', sheetDir = null;
-      if (!/\.(mp4|mov|webm)$/i.test(file)) {
+      // fm qa [dir|video] [--loop] [--lufs n]: checks the newest render of a project, or a given video file.
+      const { qa, renderScenes, report, sheet, sheetReport } = await import('../src/qa.js');
+      let file = pos[0] || '.', sheetDir = null, scenes = null;
+      if (!/\.(mp4|mov|webm|gif)$/i.test(file)) {
         const project = openProject(file), dir = join(project.root, 'out');
         sheetDir = join(project.root, '.fm', 'sheets');
-        const vids = existsSync(dir) ? readdirSync(dir).filter((n) => /\.(mp4|webm|mov)$/i.test(n)).map((n) => join(dir, n)) : [];
+        const vids = existsSync(dir) ? readdirSync(dir).filter((n) => /\.(mp4|webm|mov|gif)$/i.test(n)).map((n) => join(dir, n)) : [];
         if (!vids.length) throw new FmError('nothing rendered yet — run `fm render` first, or pass a video file');
         file = vids.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+        scenes = renderScenes(project.om, file);
       }
-      const r = qa(resolve(file), { loop: !!flags.loop });
+      const r = qa(resolve(file), { loop: !!flags.loop, scenes, ...(flags.lufs != null && flags.lufs !== true ? { lufs: Number(flags.lufs) } : {}) });
       if (flags.sheet) {
         const s = sheet(resolve(file), sheetDir || join(dirname(resolve(file)), 'sheets'), { fps: Number(flags.sheet) > 0 && flags.sheet !== true ? Number(flags.sheet) : 4 });
         return out(flags.json ? { ...r, sheets: s.sheets } : `${report(r)}\n${sheetReport(s)}`);

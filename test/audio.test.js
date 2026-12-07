@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { checkLoudness, hasAudio, loudness, muxAudio } from '../src/audio.js';
+import { checkLoudness, ebur128, hasAudio, loudness, muxAudio } from '../src/audio.js';
 import { HAS_FFMPEG } from './fixture-film.js';
 
 const skip = !HAS_FFMPEG && 'no ffmpeg';
@@ -61,4 +61,19 @@ test('audio: no tracks gives a silent film; a loudness mismatch is an error, not
   const quiet = tone('q.wav', 330, 0.05), loud = tone('l.wav', 330, 0.5);
   muxAudio(video, [{ file: quiet, start: 0, duration: 4, mediaStart: 0, rate: 1, volume: 1 }], join(dir, 'q.mp4'), { duration: 4 });
   assert.throws(() => checkLoudness(join(dir, 'q.mp4'), [loud]), /LUFS but its source/);
+});
+
+test('audio: loudness gives range and true peak, null without an audio stream, and an error when ffmpeg fails', { skip }, () => {
+  const { dir, video, tone } = setup();
+  const l = loudness(tone('a.wav', 330, 0.3));
+  assert.ok(l.lufs < -5 && l.lufs > -60 && l.peak < 0 && l.lra >= 0, JSON.stringify(l));
+  assert.equal(loudness(video), null);
+  // a stream ffprobe sees but ffmpeg cannot decode: a WAV that claims 0 bits per sample
+  const bad = join(dir, 'bad.wav'), wav = Buffer.from(readFileSync(tone('b.wav', 330, 0.3)));
+  wav.writeUInt16LE(0, 34);
+  writeFileSync(bad, wav);
+  assert.ok(hasAudio(bad));
+  assert.throws(() => loudness(bad), /could not measure/);
+  assert.deepEqual(ebur128('Summary:\n  I: -70.0 LUFS ... Peak: -inf dBFS'), { lufs: -70, lra: null, peak: -Infinity });
+  assert.equal(ebur128('Summary:\n  I: -inf LUFS'), null);
 });
