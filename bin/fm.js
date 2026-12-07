@@ -39,8 +39,8 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
-      const [k, v] = a.slice(2).split('=');
-      if (v !== undefined) flags[k] = v;
+      const eq = a.indexOf('='), k = a.slice(2, eq < 0 ? undefined : eq);
+      if (eq >= 0) flags[k] = a.slice(eq + 1); // --note=a=b keeps "a=b"
       else if (argv[i + 1] && !argv[i + 1].startsWith('--')) flags[k] = argv[++i];
       else flags[k] = true;
     } else if (/^-[a-z]$/.test(a) && argv[i + 1] !== undefined) flags[a.slice(1)] = argv[++i];
