@@ -153,7 +153,7 @@ function compress(t, below, ratio, att = 0.008, rel = 0.15) {
   }
 }
 // Low-end balance: if the band under 120 Hz sits above 400 Hz–2 kHz (where laptops and
-// phones actually play), shelve it down by the excess (up to 8 dB) — the measured rule from sound.md.
+// phones actually play), shelve it down by the excess (up to 8 dB) — a measured rule.
 function balanceLows(t, over = 0) {
   const n = t.n, mono = new Float32Array(n);
   for (let i = 0; i < n; i++) mono[i] = (t.L[i] + t.R[i]) / 2;
@@ -581,10 +581,10 @@ export async function sound(project, opts = {}, log = () => {}) {
     const lv = pts.map((x, i) => { const a = N(x.at), z = Math.min(out2.n, N(pts[i + 1]?.at ?? p.duration)); let e = 0; for (let j = a; j < z; j++) e += (out2.L[j] * out2.L[j] + out2.R[j] * out2.R[j]) / 2; return { name: x.name, db: 10 * Math.log10(e / Math.max(1, z - a) + 1e-12) }; });
     const body = lv.length > 2 ? lv.slice(0, -1) : lv; // the last stretch is the ending ringing out
     const flat = body.length >= 3 && Math.max(...body.map((x) => x.db)) - Math.min(...body.map((x) => x.db)) < 3;
-    lines.push(`energy   ${lv.map((x) => `${x.name} ${x.db.toFixed(1)}`).join(' · ')} dB RMS${flat ? ' — flat: every stretch within 3 dB, the film has no contour; give it a stop and a peak (rhythm.md)' : ' — should rise in steps, dip at the stop and peak at the drop (rhythm.md)'}`);
+    lines.push(`energy   ${lv.map((x) => `${x.name} ${x.db.toFixed(1)}`).join(' · ')} dB RMS${flat ? ' — flat: every stretch within 3 dB, the film has no contour; give it a stop and a peak (skill/references/direction.md)' : ' — should rise in steps, dip at the stop and peak at the drop (skill/references/direction.md)'}`);
   }
-  if (musicOn && !trackInfo && !composed) lines.push('hint     the music is synthesized and it shows. A real track is better: `fm music` lists tracks to pick from, or `fm sound --music <file>` uses your own. Synthesized music is the fallback — say so when you deliver.');
-  if (!musicOn) lines.push('warning  no music: effects alone sound like a slideshow with clicks. Deliver with a track (fm music) unless the user asked for silence.');
+  if (musicOn && !trackInfo && !composed) lines.push('hint     the music is synthesized and it shows. Write a score for this film (an fm-score, skill/references/music.md) or use a real track: `fm sound --music <file>`. The built-in generator is the fallback — say so when you deliver.');
+  if (!musicOn) lines.push('warning  no music: effects alone sound like a slideshow with clicks. Deliver with a score (fm-score) or a track (fm sound --music <file>) unless the user asked for silence.');
   lines.push(hits.length ? `effects  ${hits.length} hits: ${Object.entries(counts).map(([k, v]) => `${k}×${v}`).join(', ')}${trackInfo ? ` · ${sfxOffset} dB under the track (FM.music({ sfx }) to change) — one effect per cut at most` : ''}` : 'effects  none — mark the moments that land with FM.sfx(name, at) (fm sound --list); a film without hits sounds like a slideshow');
   if (voiceTag) lines.push(`voice    music ducked −10 dB and carved around 2 kHz under ${words.length} words; bed ${musicTarget.toFixed(1)} LUFS${voiceLufs != null ? ` (voice ${voiceLufs.toFixed(1)})` : ''}`);
   lines.push(`took     ${((Date.now() - t0) / 1000).toFixed(1)}s`);

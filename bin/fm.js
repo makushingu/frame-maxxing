@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// om — the framemaxxing command line. Agents and people use the same commands.
+// fm — the framemaxxing command line. Agents and people use the same commands.
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -12,50 +12,27 @@ import { render } from '../src/render.js';
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = readJson(join(PKG, 'package.json')).version;
 
-const HELP = `framemaxxing ${VERSION} — motion graphics made by your coding agent, edited by pointing at the frame.
+const HELP = `framemaxxing ${VERSION} — films made by your coding agent, edited by pointing at the frame.
 
-  fm grab <url|folder> [dir]   the product's real material into <dir>/materials/: page screenshots, logo, images, its colours and type (a URL), or the project's own screenshots, icons, media and stylesheet colours (a folder)
-  fm new <dir> [--template t]   start a project (fm templates lists them)
-  fm templates                  starter projects and what each is good for
-  fm demo [dir]                 copy the showcase film and open it in the studio
-  fm studio [dir] [--lang zh|en|es]   live preview, direct edits, comments for the agent (UI language; also FM_LANG)
-  fm inbox [dir] [--wait]       list comments; --wait blocks, claims the next one and prints it
-  fm look <id|--at sec> [dir]   save the frame (and a close-up of the clicked spot) as PNGs to look at
-  fm done <id> [dir] --note …   mark a comment handled (the studio shows the note)
-  fm fonts [add <family> [dir]] list the bundled typefaces, or install one into a project
-  fm vars [dir]                 list editable variables
-  fm set key=value… [dir]       change variable defaults in index.html
-  fm scan [dir]                 JSON map of variables, objects and scenes (for agents)
-  fm undo [dir]                 restore the previous saved version
-  fm render [dir] [--format mp4|mov|webm|gif] [--fps 30]   export to <dir>/out/
-  fm render [dir] --blur [n]     motion blur: n subframes averaged per frame (default up to 8; fast moves stop strobing)
-  fm render [dir] --silent       export without the "no soundtrack" warning
-  fm render [dir] [--workers n] [--video extract|seek] [--frames jpg|png]   browsers at once (default: up to 8), how footage is read, the footage cache
-  fm check [dir] [--samples n] [--read-rate 3.3] [--source] [--json]   before rendering: structure, scripts, files, motion rules, then sampled frames (cut-off, covered or low-contrast text, blank ends, history-dependent frames, text held too briefly to read at n words a second, no text in the first 3 s)
-  fm qa [dir|video] [--loop] [--lufs -14] [--json]   check a render: pops, dead time, hard cuts against the scene labels, flashes, black stretches, motion curve, loop seam, loudness (EBU R128, true peak, range) and silences
-  fm qa [dir|video] --sheet [fps]   also tile the render into contact sheets (default 4 frames a second) to read the film at a glance
-  fm render [dir] --transparent  overlay for 剪映/Premiere: ProRes 4444 with alpha (or --format webm), no sound
-  fm fork <dir> <newdir> --size 1080x1920   copy into a new frame size; the re-layout lands in the inbox
-  fm voice <dir> --text <file|"文本"> | --audio <file> [--voice say:Tingting|zf_xiaobei] [--fit]   narration, word cues, .srt
-  fm sound [dir] [--list] [--off]   music + sound effects from the scenes, FM.sfx hits and an fm-score (fm render refreshes it)
-  fm sfx "<words>" [-o file.wav] [--seed n] [--dur s] [--pitch semitones] [--n takes] [--bits 16|24] [--sound name] [--list]   one sound effect from plain words (48 kHz stereo WAV), each take audited
-  fm sound [dir] --music <file> [--start sec] [--bpm n] [--arrange off|auto] [--stretch bpm]   a real track as the music: copied into assets/music/, declared as FM.music({ src }), its beats read for FM.beat / FM.downbeat / FM.drop
-  fm music [--list]             the tracks on this machine (default library + your own): mood, bpm, length
-  fm music build [ids…]         download the default library to ~/.cache/framemaxxing/music (sha256 checked; FM_MUSIC overrides)
-  fm music use <id> <dir>       copy a track into a project and declare it (then fm sound)
-  fm music add <file> --mood warm,calm --name "…"   register a track of your own (beats analysed once)
-  fm beats <file|dir> [--plot [out.png]] [--at sec] [--bars]   bpm, confidence, bar lines, the section map (energy, can-end bars) of a track; --plot draws them; --bars lists every bar
-  fm still <page.html|dir> [--at 0,2.5] [--out file]   a PNG of any page (direction key frames, treatment stills)
-  fm swatch [directions.md] [--out file]   the Palette: lines of the direction cards as one PNG, with contrast and house-look checks
-  fm learn [topics…]            before a film: this user's preferences + past experience on those topics
-  fm learn harvest [dir]        after a film: its studio comments and edits, and what is worth keeping
-  fm learn add "…" --kind preference|observed|verified --topics a,b --evidence "…" [--do "…"]   keep one finding
-  fm samples [build [ids…]]      the real-instrument pack (piano, strings, drums…; CC0/CC-BY, ~55 MB): status, or build it once
-  fm share [dir] [--from s] [--to s]   after a render: a ≤10 MB GIF (opening + end frame) and share.md (post, README header)
-  fm export html [dir] [--out folder] [--title …] [--desc …]   share page (player, Remix prompt, source.zip) for any static host
-  fm doctor                     check Node, FFmpeg and the renderer
+  fm new <dir>                          start a project from the template
+  fm studio [dir] [--lang en|es|zh]     live preview; click the frame to leave comments for the agent
+  fm inbox [dir] [--wait] [--json]      list comments; --wait claims the next one and prints it
+  fm look <id|--at sec> [dir]           the frame (and a close-up of the clicked spot) as PNGs
+  fm done <id> [dir] --note "…"         mark a comment handled (reopen, cancel: same form)
+  fm vars [dir] · fm set k=v… [dir]     list / change variable defaults
+  fm scan [dir]                         JSON map of variables, objects and scenes
+  fm undo [dir]                         restore the previous saved version
+  fm check [dir] [--json] [--source]    before rendering: structure, determinism, motion, files, text, reading time, hook
+  fm still <page|dir> [--at 0,2.5]      PNG key frames
+  fm sound [dir] [--list] [--off] [--music <file>]   soundtrack from the score, track and FM.sfx hits
+  fm sfx "<words>" [-o file] [--list] [--seed n] [--dur s] [--pitch st]   design one sound effect, every take checked
+  fm beats <file|dir> [--plot] [--bars] tempo, bars and sections of a track
+  fm samples [build]                    the real-instrument pack (~55 MB, CC0/CC-BY): status or build
+  fm render [dir] [--format mp4|mov|webm|gif] [--fps n] [--blur n] [--transparent] [--silent]   export to out/
+  fm qa [dir|video] [--sheet [fps]] [--loop] [--lufs -14] [--json]   measure a render: cuts vs plan, flashes, black, loudness, silences
+  fm doctor                             check Node, FFmpeg and Chrome
 
-Docs: skill/SKILL.md`;
+Agent guide: skill/SKILL.md`;
 
 function parse(argv) {
   const flags = {}, pos = [];
@@ -84,7 +61,7 @@ function openBrowser(url) {
 function copyTemplate(from, dir) {
   const target = resolve(dir);
   // a folder that already holds research or assets is fine; one that already holds a film is not
-  if (existsSync(join(target, 'index.html'))) throw new FmError(`${target} already has an index.html — pick a new folder (om never overwrites a project)`);
+  if (existsSync(join(target, 'index.html'))) throw new FmError(`${target} already has an index.html — pick a new folder (fm never overwrites a project)`);
   cpSync(from, target, { recursive: true, force: false, errorOnExist: false, filter: (src) => !/[\\/](out|\.fm|snapshots|template\.json)([\\/]|$)/.test(src.slice(from.length)) });
   return target;
 }

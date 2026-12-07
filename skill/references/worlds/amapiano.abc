@@ -1,0 +1,16 @@
+% Amapiano: soft four-on-the-floor, 16th shakers, syncopated sub "log drum", jazzy piano. Fashion, music, social. 110-116 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Amapiano
+M:4/4
+L:1/8
+Q:1/4=113
+K:Am
+V:KK inst=drums kit=acoustic gain=0.7
+C,,2 C,,2 C,,2 C,,2 | C,,2 C,,2 C,,2 C,,2 |
+V:SH inst=drums kit=pop gain=0.5
+^A/^A/ ^A/^A/ ^A/^C,,/ ^A/^A/ ^A/^A/ ^C,,/^A/ ^A/^A/ ^A/^C,,/ | ^A/^A/ ^A/^A/ ^A/^C,,/ ^A/^A/ ^A/^A/ ^C,,/^A/ ^A/^A/ ^A/^C,,/ |
+V:LG inst=sub808 gain=0.8
+z A,,/ z/ z A,,/ C,/ z E,/ z/ A,,/ z/ z | z F,,/ z/ z F,,/ A,,/ z G,,/ z/ G,,/ z/ z |
+V:PN inst=piano gain=0.6
+[ACEG]3 [ACEG] z2 [ACEG]2 | [FAce]3 [FAce] z2 [GBdf]2 |

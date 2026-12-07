@@ -1,0 +1,16 @@
+% Cinematic orchestral: taiko downbeats, low-string 16th ostinato, horns hold, brass punctuate. Scale, big release, hardware. 80-100 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Cinematic
+M:4/4
+L:1/8
+Q:1/4=90
+K:Dm
+V:TK inst=drums kit=cinematic gain=0.9
+C,,2 z C,, C,,2 z C,, | C,,2 z C,, C,, C,, D,,2 |
+V:LS inst=lowstr gain=0.8
+D,/D,/F,/D,/ A,/D,/F,/D,/ D,/D,/F,/D,/ A,/D,/F,/D,/ | B,,/B,,/D,/B,,/ F,/B,,/D,/B,,/ C,/C,/E,/C,/ G,/C,/E,/C,/ |
+V:HN inst=horn gain=0.7
+[DFA]8 | [B,DF]4 [CEG]4 |
+V:BR inst=brass gain=0.6
+z6 [DA]2 | z4 [B,F] z [CG]2 |

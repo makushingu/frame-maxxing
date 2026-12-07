@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,9 @@ import { DRUM_KITS } from '../src/composer.js';
 import { DRUMS } from '../src/score.js';
 
 const REF = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill', 'references');
-const worlds = [...readFileSync(join(REF, 'music.md'), 'utf8').matchAll(/```abc\n([\s\S]*?)```/g)].map((m) => m[1]);
+const inline = [...readFileSync(join(REF, 'music.md'), 'utf8').matchAll(/```abc\n([\s\S]*?)```/g)].map((m) => m[1]);
+// the worlds: the ones written out in music.md and the grooves in worlds/*.abc
+const worlds = [...inline, ...readdirSync(join(REF, 'worlds')).filter((f) => f.endsWith('.abc')).sort().map((f) => readFileSync(join(REF, 'worlds', f), 'utf8'))];
 const signal = readFileSync(join(REF, 'scores', 'signal.abc'), 'utf8');
 
 // the header every test film of October 2026 ended up with
@@ -47,8 +49,8 @@ test('soundprint: a score with the example\'s band at another tempo and key is t
   assert.equal(alike(swapped, soundprint(signal)).same, true);
 });
 
-test('music.md: every world renders, none is an example score\'s band, and no two worlds are the same music', () => {
-  assert.ok(worlds.length >= 12, `${worlds.length} worlds`);
+test('music.md + worlds/: every world renders, none is an example score\'s band, and no two worlds are the same music', () => {
+  assert.ok(inline.length >= 2 && worlds.length >= 12, `${inline.length} in music.md, ${worlds.length} worlds`);
   const prints = worlds.map((w) => soundprint(w));
   for (const [i, w] of worlds.entries()) {
     const r = renderComposed(w, { duration: 12 });

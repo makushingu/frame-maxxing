@@ -127,7 +127,7 @@ iframe { display: block; border: 0; background: transparent; }
           return;
         }
         if (win.__fmBootFailed) return this._fail(`the film did not start: ${win.__fmBootFailed}`);
-        if (!win.__fmEngine && performance.now() - t0 > 3000) return this._fail('this page has no framemaxxing engine (runtime/fm-engine.js) — open it through fm studio or fm export');
+        if (!win.__fmEngine && performance.now() - t0 > 3000) return this._fail('this page has no framemaxxing engine (runtime/engine.js) — open it through fm studio');
         if (performance.now() - t0 > 60000) return this._fail('the film did not become ready within a minute');
         setTimeout(poll, 30);
       };

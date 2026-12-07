@@ -1,0 +1,18 @@
+% Lo-fi hip-hop: dusty kit=lofi, seventh chords on Rhodes, round bass, a few vibes. Calm productivity, notes, cosy apps. 76-90 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Lo-fi hip-hop
+M:4/4
+L:1/8
+Q:1/4=84
+K:F
+V:DR inst=drums kit=lofi gain=0.9
+C,,2 D,,2 z C,, D,,2 | C,,2 D,,2 C,,/ z/ C,, D,,2 |
+V:HT inst=drums kit=lofi gain=0.5
+^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, | ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^A,, ^F,, |
+V:RH inst=rhodes gain=0.7
+[FAce]4 [DFAc]4 | [GBdf]4 [CEGB]4 |
+V:BS inst=bass gain=0.8
+F,2 z F,/ A,/ D,2 z D, | G,2 z G,/ B,/ C,2 z C, |
+V:VB inst=vibes gain=0.5
+c'2 a f z4 | d'2 b g z2 e2 |

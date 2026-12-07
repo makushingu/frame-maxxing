@@ -285,7 +285,7 @@ const ALPHA = ['mov', 'webm'];
 
 // The next free version. Nothing is written under the final name until the film is complete: the render goes to
 // <name>.part (claimed exclusively, so two renders started together never pick the same version) and is renamed at
-// the end. A render that dies leaves no zero-byte film behind (framemaxxing#issue: huashu-motion #3).
+// the end. A render that dies leaves no zero-byte film behind (upstream huashu-motion issue #3).
 export function nextOutput(project, ext) {
   const dir = join(project.root, 'out');
   mkdirSync(dir, { recursive: true });
@@ -298,7 +298,7 @@ export function nextOutput(project, ext) {
   }
 }
 
-// --transparent: an overlay layer for an editor (剪映 / Premiere / Final Cut). MOV is ProRes 4444
+// --transparent: an overlay layer for an editor (CapCut / Premiere / Final Cut). MOV is ProRes 4444
 // with alpha (WebM VP9 alpha also works); a composition that declares a boolean variable
 // `transparent` gets it set to true for this render (hide the footage, clear the background); the
 // sound is dropped because the edit underneath already has it; and the result is checked for alpha.

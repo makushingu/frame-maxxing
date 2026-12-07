@@ -1,0 +1,14 @@
+% Chiptune: kit=chip, triangle octave bass, square lead with fast arpeggios. Games, pixel brands, playful dev tools. 140-170 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Chiptune
+M:4/4
+L:1/8
+Q:1/4=150
+K:C
+V:DR inst=drums kit=chip gain=0.8
+C,, ^F,, D,, ^F,, C,, C,, D,, ^F,, | C,, ^F,, D,, ^F,, C,, C,, D,, D,, |
+V:TB inst=tri gain=0.8
+C,C C,C A,,A, A,,A, | F,,F, F,,F, G,,G, G,,G, |
+V:LD inst=chip role=melody gain=0.5
+c/e/g/c'/ e'2 d'/c'/a/g/ a2 | f/a/c'/f'/ e'2 d'/b/g/d/ g2 |

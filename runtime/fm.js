@@ -294,7 +294,7 @@
 
   // Pickable regions for things drawn on a canvas, so people can click them in the studio and
   // comments arrive with an id. box(t) returns [x, y, w, h] in composition pixels, or null when absent.
-  //   FM.region('cat', (t) => t < 4 ? [820, 610, 240, 260] : null, '猫')
+  //   FM.region('cat', (t) => t < 4 ? [820, 610, 240, 260] : null, 'Cat')
   const regions = new Map();
   FM.region = function (id, box, label) { regions.set(id, { box, label }); return FM; };
   window.__fm = {
@@ -312,9 +312,9 @@
     regionLabel: (id) => regions.get(id)?.label ?? null,
   };
 
-  // Word cues from narration. `fm voice` writes <script type="application/json" id="fm-cues">
-  // {"words":[{"word":"缓存","start":1.92,"end":2.31}, …]} into the composition.
-  //   tl.fromTo('#hit', {...}, {...}, FM.cue('缓存') - 0.3)   // land the motion as the word is spoken
+  // Word cues from narration: a film with a voice file carries <script type="application/json" id="fm-cues">
+  // {"words":[{"word":"cache","start":1.92,"end":2.31}, …]} (word timings from any aligner).
+  //   tl.fromTo('#hit', {...}, {...}, FM.cue('cache') - 0.3)   // land the motion as the word is spoken
   let words = null;
   const load = () => {
     if (words) return words;

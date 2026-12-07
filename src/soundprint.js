@@ -63,10 +63,10 @@ export function soundprintReport(root, text) {
   const print = soundprint(text), lines = [`print    ${fmt(print)}`];
   for (const c of cases()) {
     const m = alike(print, c.print);
-    if (m.same) lines.push(`warning  this is the band of the example score ${c.name} (${fmt(c.print)}; ${Math.round(m.band * 100)} % of the instruments shared) — the examples teach structure, not a sound. Choose the band, tempo and key from the film's music direction (music.md)`);
+    if (m.same) lines.push(`warning  this is the band of the example score ${c.name} (${fmt(c.print)}; ${Math.round(m.band * 100)} % of the instruments shared) — the examples teach structure, not a sound. Choose the band, tempo and key from the film's music direction (skill/references/music.md)`);
   }
   const twins = recent(root).filter((r) => alike(print, r.print).same);
-  if (twins.length) lines.push(`warning  the same music as ${twins.length} recent film${twins.length > 1 ? 's' : ''} on this machine (${twins.slice(-3).map((r) => `${r.root.split(/[\\/]/).slice(-2).join('/')}: ${fmt(r.print)}`).join(' | ')}) — every film so far has sounded alike; pick another world from music.md`);
+  if (twins.length) lines.push(`warning  the same music as ${twins.length} recent film${twins.length > 1 ? 's' : ''} on this machine (${twins.slice(-3).map((r) => `${r.root.split(/[\\/]/).slice(-2).join('/')}: ${fmt(r.print)}`).join(' | ')}) — every film so far has sounded alike; pick another world from skill/references/music.md`);
   remember(root, print);
   return { print, lines };
 }
