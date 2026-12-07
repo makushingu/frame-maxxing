@@ -1,8 +1,5 @@
-// A small Chrome DevTools Protocol client — no dependencies. Two transports:
-//   pipe       --remote-debugging-pipe: JSON messages separated by NUL on fds 3 (to Chrome) and 4 (from Chrome).
-//              No port is opened, so it works where 127.0.0.1 is closed to us (sandboxes).
-//   websocket  --remote-debugging-port=0: Chrome prints the endpoint on stderr, we connect with Node's WebSocket.
-// Written against the public protocol documentation (chromedevtools.github.io/devtools-protocol).
+// A small Chrome DevTools Protocol client. Transports: pipe (--remote-debugging-pipe, NUL-separated JSON on fds 3/4,
+// no port opened) or websocket (--remote-debugging-port=0, endpoint read from DevToolsActivePort).
 import { spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
@@ -22,15 +19,11 @@ export const CHROME_FLAGS = [
   '--enable-unsafe-swiftshader', '--disable-breakpad', '--disable-component-update', '--disable-sync', '--metrics-recording-only', '--no-pings',
 ];
 
-// Written into every fresh profile before Chrome starts. On Windows, Chrome 153+ checks ~40 s after starting on a
-// profile without this cache whether the account has a blank password, by signing in as the user with an empty one
-// (password_manager_util_win CheckBlankPasswordWithPrefs → LogonUser). Each check is a failed sign-in (event 4625):
-// one per render worker per render, enough to lock the account (Windows 11: 10 failures in 10 minutes).
-// A last-changed time far in the future means the cached answer is always current, so Chrome never asks.
+// Written into every fresh profile: without this cached answer Chrome 153+ on Windows checks for a blank account password
+// by a failed sign-in (one per worker per render, enough to lock the account); a far-future time keeps it current.
 export const LOCAL_STATE = { password_manager: { os_password_blank: false, os_password_last_changed: '9000000000000000000' } };
 
-// Ctrl-C or a kill does not run 'exit' handlers: what must not be left behind (browsers, temp profiles, a render's
-// scratch folder) registers here and is cleaned up on SIGINT / SIGTERM before the process exits.
+// Ctrl-C or a kill does not run 'exit' handlers: what must not be left behind registers here, cleaned on SIGINT / SIGTERM.
 const leftovers = new Set();
 const onSignal = (sig) => { for (const fn of leftovers) { try { fn(); } catch { /* best effort */ } } process.exit(sig === 'SIGINT' ? 130 : 143); };
 export function cleanupOnInterrupt(fn) {
@@ -39,9 +32,7 @@ export function cleanupOnInterrupt(fn) {
   return () => { leftovers.delete(fn); if (!leftovers.size) for (const s of ['SIGINT', 'SIGTERM']) process.off(s, onSignal); };
 }
 
-// Start Chrome and return a connection: { send, on, off, once, close, transport, pid }.
-//   conn.send('Page.navigate', { url }, sessionId?) → Promise<result>
-//   conn.on('Runtime.exceptionThrown', (params, sessionId) => …)
+// Start Chrome and return a connection: { send(method, params, sessionId?), on, off, once, close, transport, pid }.
 export async function launch(exe, { transport = 'pipe', args = [], timeout = 30_000 } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'fm-chrome-'));
   writeFileSync(join(profile, 'Local State'), JSON.stringify(LOCAL_STATE));
@@ -64,9 +55,7 @@ export async function launch(exe, { transport = 'pipe', args = [], timeout = 30_
 
 function core(child, write, extra = {}) {
   let id = 0, closed = false;
-  // Never leave a browser behind, even when the caller dies on an exception.
-  // Chrome starts helper processes (GPU, renderers) that inherit our pipes and can outlive the main process by minutes,
-  // keeping Node alive: the browser runs in its own process group and the whole group is killed.
+  // Never leave a browser behind: its helpers (GPU, renderers) can outlive it holding our pipes, so the whole group is killed.
   const reap = () => { try { if (process.platform === 'win32') child.kill('SIGKILL'); else process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } } };
   process.once('exit', reap);
   child.once('exit', () => process.off('exit', reap));

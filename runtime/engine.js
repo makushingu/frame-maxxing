@@ -1,9 +1,5 @@
-// framemaxxing engine — the page side of rendering. The renderer injects this file before the
-// composition's own scripts run (Page.addScriptToEvaluateOnNewDocument); the composition never
-// references it; the studio and exported pages inject it the same way. One engine serves rendering,
-// screenshots and the preview (window.__fmConfig.video === 'live', driven by runtime/player.js).
-//
-// What it provides, from the composition contract (skill/references/contract.md):
+// framemaxxing engine — the page side of rendering, injected before the composition's own scripts (render, stills,
+// checks, and the studio preview: window.__fmConfig.video === 'live', driven by runtime/player.js). It provides:
 //   window.__timelines           registry of paused FM.timeline()s (created here if missing)
 //   FM.vars()                    the variables — defaults from <html data-composition-variables>, overridden by
 //                                window.__fmVariables, typed as declared
@@ -114,8 +110,7 @@
   };
 
   async function prepareVideo(el) {
-    // Render mode never plays the file: the element stays where it is (layout, class, transform, filter all
-    // untouched) and shows the frame we hand it as its poster.
+    // render mode never plays the file: the element stays as laid out and shows the frame we hand it as its poster
     if (el.dataset.fmMuted == null) el.dataset.fmMuted = el.muted || el.hasAttribute('muted') ? '1' : '0';
     el.muted = true;
     el.removeAttribute('autoplay'); el.removeAttribute('loop'); el.removeAttribute('controls');
@@ -165,11 +160,9 @@
   }
 
   // ---------- signature ----------
-  // "Made with framemaxxing" in a corner for the last SIG_SHOW seconds, so a film that travels says where it came from.
-  // It is part of the picture everywhere the engine runs (render, still, check, studio, share page), drawn in the film's
-  // own typeface and text colour, in the first corner where it covers no text or picture. A pure function of t and the
-  // page at t, like everything else. Opt-in: data-fm-signature="on" on <html> or the root; a corner name pins it
-  // (bottom-right, bottom-left, top-right, top-left). Never on an overlay render or a film shorter than SIG_MIN seconds.
+  // "Made with framemaxxing" for the last SIG_SHOW seconds, in the film's typeface and colour, in the first corner that
+  // covers no text or picture. Opt-in: data-fm-signature="on" (or a corner name) on <html> or the root. Never on an
+  // overlay render or a film shorter than SIG_MIN seconds.
   const SIG_SHOW = 1.2, SIG_FADE = 0.3, SIG_MIN = 4, SIG_ALPHA = 0.78;
   const CORNERS = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
   let sig = null, sigCorner = null;

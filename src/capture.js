@@ -1,6 +1,5 @@
-// Load a composition in a real Chrome and step through it: seek to a time, wait until the page is
-// settled, take a picture. Rendering, stills and checks share this one path so what you look at is
-// what gets rendered.
+// Load a composition in Chrome, seek, wait until the page is settled, take a picture. Rendering, stills and checks
+// share this one path, so what you look at is what gets rendered.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -77,11 +76,9 @@ export async function openFilm(file, { chrome = findChrome(), transport = 'pipe'
     advance: (times) => page.evaluate(`window.__fmEngine.advance(${JSON.stringify(times)})`),
     // The current frame as an image Buffer. clip: { x, y, width, height, scale } crops (fm look --zoom).
     async shot({ format = shotFormat || (conn.transport === 'pipe' ? 'png' : 'jpeg'), quality = shotFormat === 'jpeg' ? 95 : 100, clip = null } = {}) {
-      // PNG is lossless and carries alpha; optimizeForSpeed trades file size for ~3x faster encoding.
-      // Over the WebSocket fallback large PNGs were seen to drop the connection, so it defaults to JPEG q100.
+      // PNG carries alpha (optimizeForSpeed: ~3x faster); over the WebSocket large PNGs can drop the connection: JPEG there
       const params = { format, ...(format === 'jpeg' ? { quality } : { optimizeForSpeed: true }), fromSurface: true, captureBeyondViewport: false, ...(clip ? { clip: { scale: 1, ...clip } } : {}) };
-      // On a machine under heavy load the compositor was seen to drop a screenshot request (no answer for a minute). The page
-      // has not changed, so asking again after two painted frames gives the same picture; a third miss fails the render.
+      // a very busy compositor can drop a screenshot request: ask again after two painted frames; a third miss fails
       for (let attempt = 1; ; attempt++) {
         try { return Buffer.from((await page.send('Page.captureScreenshot', params, 15_000)).data, 'base64'); } catch (e) {
           if (attempt >= 3 || !/timed out/.test(e.message)) throw e;

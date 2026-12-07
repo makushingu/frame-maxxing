@@ -273,24 +273,15 @@
 (function () {
   const FM = (window.FM = window.FM || {});
 
-  // Composition variables (the values the studio inspector edits). Read once at build time.
-  // Values arrive typed as declared: a number edited in the studio can come back as the string "1.5".
+  // Composition variables, typed as declared (the engine applies overrides; a page opened on its own gets the defaults)
   FM.vars = () => {
-    const v = { ...(window.__fmEngine ? window.__fmEngine.variables() : {}) };
+    if (window.__fmEngine) return window.__fmEngine.variables();
     let decl = [];
     try { decl = JSON.parse(document.documentElement.getAttribute('data-composition-variables') || '[]'); } catch (e) { decl = []; }
-    for (const d of decl) {
-      if (!d || !(d.id in v)) continue;
-      if (d.type === 'number' && typeof v[d.id] === 'string' && v[d.id].trim() !== '' && isFinite(Number(v[d.id]))) v[d.id] = Number(v[d.id]);
-      if (d.type === 'boolean' && typeof v[d.id] === 'string') v[d.id] = v[d.id] === 'true';
-    }
-    return v;
+    return Object.fromEntries((Array.isArray(decl) ? decl : []).filter((d) => d && 'default' in d).map((d) => [d.id, d.default]));
   };
 
-  // Canvas / WebGL engines that draw a whole frame from a time value plug into the film's
-  // timeline here: the paused timeline drives a proxy, every seek calls draw(t).
-  //   FM.clock(tl, (t) => engine.renderFrame(t), 15)
-  // draw(t) runs after every tween of that frame has rendered, so it may read the page and get this frame's state.
+  // Canvas / WebGL engines that draw a frame from t: every seek calls draw(t), after the frame's other tweens (it may read the page).
   FM.clock = function (tl, draw, duration, at) {
     let t = 0;
     const p = {};
@@ -310,9 +301,7 @@
     return tl;
   };
 
-  // Pickable regions for things drawn on a canvas, so people can click them in the studio and
-  // comments arrive with an id. box(t) returns [x, y, w, h] in composition pixels, or null when absent.
-  //   FM.region('cat', (t) => t < 4 ? [820, 610, 240, 260] : null, 'Cat')
+  // Pickable regions for canvas drawings: box(t) → [x, y, w, h] in composition px, or null when absent.
   const regions = new Map();
   FM.region = function (id, box, label) { regions.set(id, { box, label }); return FM; };
   window.__fm = {
@@ -330,9 +319,7 @@
     regionLabel: (id) => regions.get(id)?.label ?? null,
   };
 
-  // Word cues from narration: a film with a voice file carries <script type="application/json" id="fm-cues">
-  // {"words":[{"word":"cache","start":1.92,"end":2.31}, …]} (word timings from any aligner).
-  //   tl.fromTo('#hit', {...}, {...}, FM.cue('cache') - 0.3)   // land the motion as the word is spoken
+  // Word timings of the narration, from <script type="application/json" id="fm-cues"> {"words":[{word, start, end}]}.
   let words = null;
   const load = () => {
     if (words) return words;
@@ -353,15 +340,7 @@
   };
   FM.words = () => load().slice();
 
-  // Sound. `fm sound` reads what the composition declares here and renders the soundtrack
-  // (assets/sound.wav, <audio id="fm-sound">): music sectioned by the scene labels, effects on the hits.
-  //   FM.music({ product: 'devtool', drop: 'reveal' })  // a built-in direction (fm sound --list), or off: true;
-  //                                                    // or write the score: <script type="text/vnd.abc" id="fm-score">
-  //   tl.to('.card', {...}, FM.sfx('thud', 5.6))      // returns the time, so motion and sound share one line
-  //   tl.addLabel('scene:chart', FM.beat(16))         // 16 beats in: scene cuts on the music's grid
-  //   FM.music({ src: 'assets/music/track.mp3' })     // a real track instead of the synthesized one (fm sound --music <file>);
-  //                                                    // FM.beat / FM.downbeat / FM.drop then follow its real beats
-  // Nothing plays in the browser; re-run `fm sound` (or `fm render`, which does it) after timing changes.
+  // Sound: `fm sound` reads these declarations (FM.sfx hits, FM.music) and renders assets/sound.wav; nothing plays here.
   const hits = [];
   let music = {};
   FM.sfx = function (name, at, opts) {
@@ -371,14 +350,7 @@
     return t;
   };
   FM.music = function (opts) { music = { ...music, ...(opts || {}) }; return FM; };
-  // The track's own beats. With an external track (FM.music({ src })) `fm sound` analyses the file and writes its beat
-  // map into <script type="application/json" id="fm-beats">, in film time (offset by `start`, unrolled over loops), so
-  // everything below is still a pure function of the file and the declaration. Without it: the fixed tempo.
-  //   FM.beat(n)      beat n of the track (fractions interpolate)       tl.addLabel('scene:b', FM.beat(16))
-  //   FM.downbeat(n)  bar n's first beat (bar 0 is the first full bar the music shows)
-  //   FM.drop(i)      the i-th biggest jump in energy, on a downbeat    tl.addLabel('scene:hero', FM.drop(0))
-  //   FM.section(i)   start of the track's i-th loudness section
-  // Before `fm sound` has read the track these answer with a plain grid, and are exact after it.
+  // The music's grid: from the beat map `fm sound` writes into <script id="fm-beats"> (film time), else the fixed tempo.
   let beatMap;
   const beatData = () => {
     if (beatMap === undefined) {
@@ -423,10 +395,7 @@
   window.__fm.beatData = () => { const d = beatData(); return d ? JSON.parse(JSON.stringify(d)) : null; };
   window.__fm.sound = () => ({ hits: hits.slice(), music: { ...music } });
 
-  // Springs as closed-form step responses: a pure function of time, so any frame renders alone and
-  // reverse seeks land in the same state. `bounce` is the overshoot (0 = critically damped, 0.1 = a
-  // tiny overshoot, 0.3 = playful). The tween's duration is the settle time.
-  //   tl.to('.card', { y: 0, duration: .6, ease: FM.spring(0.12) }, 2.4)
+  // Springs as closed-form step responses (a pure function of time). bounce = overshoot; the tween's duration = settle time.
   const zeta = (b) => (b <= 0 ? 1 : -Math.log(b) / Math.sqrt(Math.PI * Math.PI + Math.log(b) ** 2));
   const step = (t, z, w) => {
     if (z >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
@@ -438,9 +407,7 @@
     const w = 6.9 / z; // settles to 0.1% at the end of the tween
     return (p) => (p >= 1 ? 1 : p <= 0 ? 0 : step(p, z, w));
   };
-  // The same spring for engines that draw from t (canvas, WebGL): a value that changes target many
-  // times is the sum of one step per change. changes = [{ at, to }], sorted by at.
-  //   const x = FM.springValue(0, [{ at: 1, to: 300 }, { at: 2.2, to: 120 }], t, { bounce: 0.1, settle: 0.6 })
+  // The same spring for code that draws from t: one step per change of target. changes = [{ at, to }], sorted by at.
   FM.springValue = function (from, changes, t, opts) {
     const o = opts || {}, z = zeta(o.bounce || 0), w = 6.9 / z / (o.settle || 0.6);
     let v = from, prev = from;
@@ -451,8 +418,7 @@
     return v;
   };
 
-  // Seeded randomness: same seed, same film. Math.random would differ between preview and render.
-  //   const rnd = FM.random(7); rnd() → [0, 1)
+  // Seeded randomness: same seed, same film (Math.random would differ between preview and render).
   FM.random = function (seed) {
     let a = (Number(seed) || 1) >>> 0;
     return () => {
@@ -463,17 +429,8 @@
     };
   };
 
-  // One camera over one world. Lay every shot out in a single container (the "world"), then move
-  // the camera through it instead of cutting between slides. The camera keeps a focus point and a
-  // zoom; zoom interpolates in log space, so a 1× → 8× push feels even instead of rushing at the end,
-  // and the focus point travels on its own curve, so the thing you push into stays put on screen.
-  //   const cam = FM.camera('#world', { width: 1920, height: 1080 });
-  //   cam.set({ fit: '#composer', pad: 120 });                            // first frame
-  //   cam.to(tl, 1.2, { fit: '#send', pad: 300, duration: .7, ease: 'expo.inOut' });
-  //   cam.to(tl, 3.0, { focus: [960, 540], zoom: 1, duration: .9 });       // pull back to the whole world
-  // fit: a selector/element framed with `pad` px around it; focus: [x, y] in world px; zoom: number;
-  // anchor: where on screen the focus lands (default the centre). cam.region(id) makes the current
-  // view pickable in the studio.
+  // One camera over one world (a container holding every shot): a focus point and a zoom, the zoom interpolated in log
+  // space so a push feels even. Poses: fit (+ pad) | focus [x, y] | zoom, anchor (where the focus lands on screen).
   FM.camera = function (world, opts) {
     const o = opts || {};
     const el = typeof world === 'string' ? document.querySelector(world) : world;
@@ -487,8 +444,7 @@
       const s = Math.exp(state.lz);
       el.style.transform = `translate(${state.ax - s * state.fx}px, ${state.ay - s * state.fy}px) scale(${s})`;
     };
-    // World coordinates of an element, measured against the world's own box so the current camera
-    // pose and the studio's preview scale cancel out.
+    // world coordinates of an element, measured against the world's box (camera pose and preview scale cancel out)
     const box = (target) => {
       const t = typeof target === 'string' ? el.querySelector(target) || document.querySelector(target) : target;
       if (!t) throw new Error(`framemaxxing: FM.camera — no element ${target}`);
@@ -527,26 +483,9 @@
     return cam;
   };
 
-  // A camera in 3D. The same poses drive a page (a "world" of DOM layers in CSS 3D: real screenshots,
-  // interfaces rebuilt in code, text that stays sharp and pickable) or a Three.js camera.
-  // A pose is a point the camera looks at, how far it stands from it and from which side:
-  //   target [x, y, z] | '#el', distance, yaw (degrees, + = from the right), pitch (+ = from above),
-  //   roll, fov (degrees). fit: '#el' frames an element with `pad` around it. flat: true is the
-  //   resting pose of a page — everything at z = 0 lands exactly where the layout put it.
-  // Moves interpolate the angles and the distance, so the camera travels on arcs around what it
-  // looks at (an orbit, a crane, a swing round) instead of cutting straight through it, and the pose
-  // is a pure function of time: any frame can be rendered alone.
-  //   Page:  const cam = FM.space('#world', { fov: 35 });   // #world: position absolute, children placed
-  //          cam.set({ target: '#app', distance: 2600, yaw: -38, pitch: 22 });   with translate3d/rotate
-  //          cam.to(tl, 0.4, { fit: '#app', pad: 80, yaw: -12, pitch: 8, duration: 1.4, ease: 'expo.out' });
-  //          cam.to(tl, 3.2, { flat: true, duration: 1, ease: 'power3.inOut' });
-  //   Three: const cam = FM.space(camera, { target: [0, 0, 0], distance: 8 });
-  //          FM.clock(tl, (t) => { cam.apply(t); renderer.render(scene, camera); }, D);
-  //   Both:  cam.attach(camera) also poses a Three camera over the page (page px, y flipped), so a
-  //          WebGL layer behind the world moves with it.
-  // A page world needs its layers in front of the camera (CSS draws nothing sensible behind it), and
-  // preserve-3d on every element between the world and a layer: overflow, filter, opacity < 1 or
-  // mix-blend on that path flatten it.
+  // A camera in 3D over a page world (DOM layers in CSS 3D) or a Three.js camera. A pose: target, distance, yaw, pitch,
+  // roll, fov, fit + pad, flat (the page at rest). Moves interpolate angles and distance, so the camera travels on arcs.
+  // A page world needs preserve-3d on every element down to each layer (overflow, filter, opacity < 1 flatten it).
   FM.space = function (subject, opts) {
     const o = opts || {};
     const rad = Math.PI / 180;
@@ -569,8 +508,7 @@
     let home = three
       ? { x: 0, y: 0, z: 0, dist: 10, yaw: 0, pitch: 0, roll: 0, fov: fov0 }
       : { x: W / 2, y: H / 2, z: 0, dist: flatDist(fov0), yaw: 0, pitch: 0, roll: 0, fov: fov0 };
-    // Where an element sits in the world: its layout box carried through the transforms of the
-    // positioned elements between it and the world (put transforms on positioned elements).
+    // where an element sits in the world: its layout box through the transforms of the positioned elements above it
     const locate = (sel) => {
       const el = typeof sel === 'string' ? (world || document).querySelector(sel) || document.querySelector(sel) : sel;
       if (!el) throw new Error(`framemaxxing: FM.space — no element ${sel}`);

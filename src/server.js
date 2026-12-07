@@ -3,7 +3,7 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync, watch } from 'node:fs';
-import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FmError, listHistory, readSource, scan, readVariables, setVariables, snapshot, undo, writeSource } from './project.js';
 import { addComment, comments, setStatus } from './inbox.js';
@@ -29,7 +29,7 @@ export function startStudio(project, { port = 4848, host = '127.0.0.1', lang = p
 
   const state = () => {
     const { html, token } = readSource(project);
-    return { name: project.root.split(sep).pop(), root: project.root, token, scan: scan(html), variables: readVariables(html), comments: comments(project), history: listHistory(project).length, render: renderJob };
+    return { name: basename(project.root), root: project.root, token, scan: scan(html), variables: readVariables(html), comments: comments(project), history: listHistory(project).length, render: renderJob };
   };
 
   // Every distinct version of index.html we see is kept, whoever wrote it, so undo also covers agent edits.
@@ -71,11 +71,8 @@ export function startStudio(project, { port = 4848, host = '127.0.0.1', lang = p
   const serveFile = (res, file, inject) => {
     if (!existsSync(file) || !statSync(file).isFile()) return send(res, 404, { error: 'not found' });
     if (inject) {
-      // The preview gets the engine injected before the composition's own scripts, the way the renderer does it;
-      // the user's source never has to reference it.
-      let html = readFileSync(file, 'utf8');
-      html = injectRuntime(html, '/_fm/engine.js');
-      return send(res, 200, html, TYPES['.html']);
+      // the preview gets the engine before the composition's own scripts, as the renderer does
+      return send(res, 200, injectRuntime(readFileSync(file, 'utf8'), '/_fm/engine.js'), TYPES['.html']);
     }
     res.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     createReadStream(file).pipe(res);
