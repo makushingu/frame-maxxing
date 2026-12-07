@@ -1,11 +1,5 @@
-// A score written for the film. When index.html carries <script type="text/vnd.abc" id="fm-score">, the
-// agent has composed the music itself (composer.js reads and performs it); this file plays that performance
-// on the instruments, fits it to the picture and hands back a music track plus the sound design the score
-// asks for. The rule-based styles in score.js are the fallback when there is no score.
-//
-// Fitting: every !mark:name! in the score lands on the timeline label `scene:name` (or `name`), or on a time
-// given in FM.music({ marks: { name: seconds } }). Instruments: any voice of score.js by name (inst=piano,
-// strings, horn, pizz, harp, marimba, synbass, supersaw…), and inst=drums with kit=pop|acoustic|808|cinematic|lofi|gated|chip|folk.
+// Plays the agent's ABC score (<script type="text/vnd.abc" id="fm-score">) on score.js voices, fitted to the picture:
+// every !mark:name! lands on the label `scene:name` (or `name`) or on FM.music({ marks: { name: seconds } }).
 import { parseAbc, perform, renderPerformance } from './composer.js';
 import { N, RATE, biquad, rng } from './dsp.js';
 import { plate } from './fx.js';
@@ -22,8 +16,7 @@ const RECORDED = {
   808: { kick: 'ek_kick', snare: 'ek_snare', clap: 'ek_clap', hat: 'ek_hat', ohat: 'ek_ohat' },
 };
 
-// The bowed section: the same note twice, 4 cents and 14 ms apart and mirrored left/right, so one line
-// sounds like a row of players rather than one sample.
+// Bowed section: the note twice, 4 cents and 14 ms apart, mirrored left/right — a row of players.
 function section(one) {
   return (f, sec, vel, r) => {
     const a = one(f, sec, vel, r), b = one(f * 1.0023, sec, vel * 0.92, r), d = N(0.014);
@@ -34,10 +27,8 @@ function section(one) {
   };
 }
 
-// The editor's moves on the finished mix (a span ends at `at`, lasts `dur`): filter opens from 250 Hz to
-// full range, stop decelerates the tape to a halt, stutter loops the span's first sixteenth.
-// After a stop the band stays stopped: what was still ringing (reverb tails, held pads) is silenced until the next
-// note starts; otherwise the tails come back right after the halt and the stop sounds like a skip and a cut.
+// Edits on the finished mix (span ends at `at`, lasts `dur`): filter opens from 250 Hz, stop halts the tape,
+// stutter loops the first sixteenth. After a stop, ringing tails stay silenced until the next note starts.
 function edits(L, R, cues, notes = []) {
   for (const c of cues) {
     if (!['filter', 'stop', 'stutter'].includes(c.type) || !(c.dur > 0)) continue;

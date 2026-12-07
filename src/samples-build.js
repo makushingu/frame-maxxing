@@ -1,17 +1,13 @@
-// fm samples build — assembles the real-instrument pack from public-domain (CC0) libraries, plus two CC-BY
-// pianos (the grand and an electric). Each file is fetched from its upstream repository at a pinned commit,
-// trimmed (leading silence off, a few seconds kept, faded), resampled to 48 kHz FLAC or Opus (stereo kept as
-// recorded, mono stays mono), and its true pitch is measured (names in sample libraries are sometimes an octave off). Multi-mic
-// drum kits are mixed down to stereo here (close mic centre, overheads panned). The result is a folder with
-// manifest.json that samples.js reads; without it the score falls back to synthesis.
+// fm samples build — the real-instrument pack from public-domain (CC0) libraries plus two CC-BY pianos (grand, electric),
+// fetched at pinned commits, trimmed, resampled to 48 kHz FLAC or Opus, true pitch measured (names can be an octave off),
+// multi-mic kits mixed to stereo. Writes a folder with manifest.json that samples.js reads.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FmError, readJson } from './project.js';
 import { packDir } from './samples.js';
 
-// octave: the library's naming convention against scientific pitch (Versilian names middle C "C3"),
-// verified by measuring the recordings (autocorrelation, and the spectral peak for the bells).
+// octave: the library's naming offset from scientific pitch (Versilian names middle C "C3").
 const VSCO = { octave: 12, repo: 'sgossner/VSCO-2-CE', sha: '440300901dfe9275fd84e0b7763af1f8443ae62e', license: 'CC0-1.0', credit: 'Versilian Studios / Sam Gossner — VSCO 2 Community Edition' };
 const VCSL = { octave: 12, repo: 'sgossner/VCSL', sha: 'c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e', license: 'CC0-1.0', credit: 'Versilian Studios — Versilian Community Sample Library' };
 const WURLI = { repo: 'sfzinstruments/GregSullivan.E-Pianos', sha: '8c3e581acda3594b553948ff0222d4f84a698376', license: 'CC-BY-3.0', credit: 'Electric piano samples by Greg Sullivan (http://www.sullivang.net/), CC BY 3.0; trimmed, resampled and re-encoded' };
@@ -27,15 +23,13 @@ const BASS = { zip: 'https://github.com/freepats/electric-bass-YR/releases/downl
 // id: the instrument the score asks for. re: file pattern, groups (note, layer, rr). keep: layers kept
 // (first = soft). every: thin pitched samples to one per n semitones. sec: kept length. lo/hi: midi range as
 // named in the library (before its octave offset). release: a key-release sample of a pitched instrument.
-// mono: true folds a stereo recording to mono (saves space where the image adds nothing). gain: dB, set so
-// the loudest layer of a new kit peaks near -3 dBFS (soft layers keep their natural distance below it).
+// mono: true folds a stereo recording to mono. gain: dB, so the loudest layer of a kit peaks near -3 dBFS.
 const SPECS = [
   // the piano is a concert grand recorded in stereo, 4 of its 16 velocity layers, every minor third (A0–C8); Opus keeps it ~14 MB
   { id: 'piano', src: SALAMANDER, dir: 'Samples', re: /^([A-G]#?\d)v(\d+)\.flac$/, keep: ['4', '8', '12', '16'], sec: 7, codec: 'opus' },
   // its hammer/damper noise on key release, recorded hot (the sfz plays it at -37 dB): relN is key 20 + N
   { id: 'piano', src: SALAMANDER, dir: 'Samples', re: /^rel(\d+)\.flac$/, midiOf: (n) => 20 + Number(n), every: 3, release: true, gain: -34, sec: 0.9, codec: 'opus' },
-  // the string orchestra by section, so a score can be orchestrated (score.js plays `strings` as celli/violas/
-  // violins by register); long bowed notes compress well, so these are Opus
+  // the string orchestra by section (score.js plays `strings` as celli/violas/violins by register); Opus
   { id: 'violins', src: VSCO, dir: 'Strings/Violin Section/susVib', re: /_susVib_([A-G]#?\d)_v(\d)\.wav$/, keep: ['1', '2'], sec: 6, codec: 'opus' },
   { id: 'violas', src: VSCO, dir: 'Strings/Viola Section/susvib', re: /_susvib_([A-G]#?\d)_v(\d)_1\.wav$/, keep: ['1', '2'], sec: 6, codec: 'opus' },
   { id: 'celli', src: VSCO, dir: 'Strings/Cello Section/susvib', re: /^susvib_([A-G]#?\d)_v(\d)_1\.wav$/, keep: ['1', '3'], sec: 6, codec: 'opus' },
@@ -119,9 +113,8 @@ export function measurePitch(x, rate) {
   return 69 + 12 * Math.log2(rate / (best + shift) / 440);
 }
 
-// Fallback for notes the autocorrelation cannot read (below ~30 Hz, above ~2 kHz, weak fundamentals): the
-// strongest of the first five partials within ±75 cents of where the name says it should be, divided back
-// down to the fundamental. Returns a fractional midi number, or null. Trusts the name for the octave.
+// Fallback when autocorrelation fails: the strongest of the first five partials within ±75 cents of the named
+// pitch, divided down to the fundamental. Returns a fractional midi number, or null.
 export function measureSpectral(x, rate, midi) {
   const n = 1 << 17, re = new Float64Array(n), im = new Float64Array(n), st = Math.floor(0.03 * rate), len = Math.min(n, x.length - st);
   if (len < rate * 0.1) return null;

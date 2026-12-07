@@ -1,10 +1,5 @@
-// The score: music composed for this film from what it declares. A style is a small arrangement —
-// instruments plus 16-step patterns per layer, each layer entering above an energy gate — and the
-// sections (scene labels), the drop, the ending and the brand's motif are what make every film's
-// music its own. Producer's rules this follows: the cut and the downbeat are one frame; the big moment
-// is preceded by a breath (everything drops out for a beat, a swell pulls in) and lands on the tonic
-// with the full band; the film ends on its sonic logo — ringing out, buttoned on a final hit, or
-// stopped dead; the music steps back under big hits and under the voice.
+// The score: music composed for this film from its style (instruments + 16-step layers gated by energy),
+// sections, drop, ending and brand motif. Cut = downbeat; a breath before the drop; ends on the sonic logo.
 import { hit, sampler } from './samples.js';
 import { N, RATE, TAU, biquad, decay, drive, ensemble, env, flute, glide, metal, mix, mtof, noise, osc, partials, peakTo, piano, reverse, rhodes, rng, shape, sinp, ks, sub808, synth, vibrato } from './dsp.js';
 
@@ -104,8 +99,7 @@ export const DRUMS = {
   crash: (r) => mix([decay(biquad(noise(2.2, r), 'hp', 3500), 0.7)], [metal(2.2, 0.9, 4000), 0.6]),
 };
 
-// With the sample pack installed (fm samples build), these voices play real recordings; without it, or
-// for anything not listed, the synth voice above plays. Electronic styles keep their synths on purpose.
+// Recorded voices when the sample pack is installed (fm samples build); otherwise the synth voice plays.
 const SAMPLED = {
   piano: ['piano', { release: 0.3 }], strings: ['strings', { release: 0.45, gain: 0.8 }], lowstr: ['strings', { release: 0.5, gain: 0.8 }],
   stacc: ['spic', { release: 0.08 }], pizz: ['pizz', { release: 0.1 }], harp: ['harp', { release: 0.3 }], glock: ['glock', { release: 0.3 }],
@@ -113,8 +107,7 @@ const SAMPLED = {
   horn: ['horn', { release: 0.3 }], brass: ['hornstac', { release: 0.08 }], guitar: ['guitar', { release: 0.2 }], guzheng: ['dantranh', { release: 0.3 }],
   erhu: ['erhu', { release: 0.25 }], rhodes: ['wurli', { release: 0.2 }], bass: ['ebass', { release: 0.12, gain: 0.55 }],
 };
-// The string orchestra by section. A score can write each section (violins, violas, celli, basses, a
-// solo violin, tremolo); `strings` and `lowstr` give every note to the section that owns its register.
+// String sections; `strings` and `lowstr` give each note to the section that owns its register.
 Object.assign(SAMPLED, {
   violins: ['violins', { release: 0.45, gain: 0.8 }], violas: ['violas', { release: 0.45, gain: 0.8 }], celli: ['celli', { release: 0.5, gain: 0.8 }],
   basses: ['basses', { release: 0.5, gain: 0.8 }], violin: ['violin', { release: 0.35 }], trem: ['trem', { release: 0.3, gain: 0.8 }],
@@ -132,8 +125,7 @@ export function voice(name) {
   if (!voices.has(name)) voices.set(name, (SECTIONS[name] && sectioned(SECTIONS[name], SAMPLED[name]?.[1])) || (SAMPLED[name] && sampler(...SAMPLED[name])) || INSTRUMENTS[name] || (FALLBACK[name] && voice(FALLBACK[name])) || INSTRUMENTS.epiano);
   return voices.get(name);
 }
-// acoustic kits swap the drum machine for the recorded kit; small percussion is always recorded when available
-// (the recorded "kick" is an orchestral bass drum — a cinematic boom, not a pop kick, so pop kits keep the synth kick)
+// acoustic kits use the recorded kit (its "kick" is an orchestral boom, so pop kits keep the synth kick)
 const ACOUSTIC = { snare: 'snare', snarelofi: 'snare', snarebig: 'snare', hat: 'hat', ohat: 'ohat', tom: 'tom', clap: 'clap', shaker: 'shaker' };
 const ALWAYS = { woodblock: 'woodblock', snap: 'snap', crash: 'crash', taiko: 'kick' };
 const drums = new Map();
@@ -142,7 +134,6 @@ export function drum(name, acoustic = false) {
   if (!drums.has(k)) { const id = (acoustic && ACOUSTIC[name]) || ALWAYS[name]; const h = id && hit(id); drums.set(k, h || ((r) => DRUMS[name](r))); }
   return drums.get(k);
 }
-export const resetVoices = () => { voices.clear(); drums.clear(); };
 
 // ---------- styles ----------
 // Layers: [instrument, pattern(s), energy gate, gain, octave, length in steps?]. A pattern has 16 steps
@@ -336,10 +327,7 @@ export function resolveStyle(m, seed) {
   return { S, name: variant ? `${base}:${variant}` : base, product, choice, mood: mood ? (MOODS[m.mood] ? m.mood : 'warm') : null };
 }
 
-const pick = (arr, seed, salt) => (Array.isArray(arr) && Array.isArray(arr[0]) || (Array.isArray(arr) && typeof arr[0] === 'number' && arr.length !== 2) ? arr[hash(`${seed}:${salt}`) % arr.length] : arr);
-
-// The tempo whose eighth-note grid sits closest to the scene cuts (a small pull toward the middle of
-// the style's range keeps it from drifting to an edge for a fraction of a millisecond).
+// The tempo whose eighth-note grid sits closest to the scene cuts (slight pull toward mid-range).
 export function pickBpm(times, [lo, hi]) {
   const cuts = times.filter((t) => t > 0.05);
   let best = { bpm: (lo + hi) / 2, err: Infinity, max: 0 };
@@ -387,8 +375,7 @@ export function plan(probe) {
   sections.forEach((s, i) => {
     s.outro = ending === 'ring' && k >= 3 && i === k - 1 && !s.drop;
     const mid = s.outro ? 0 : k > 2 ? i / (k - 2) : i / Math.max(1, k - 1);
-    // groove styles start with a beat (kick and hats from the first scene) — a launch that idles on a pad
-    // for twenty seconds before anything moves reads as boring (2026-10-17 user test); calm styles still build from a pad
+    // groove styles start with a beat from the first scene; calm styles build from a pad
     let e = s.outro ? 0.3 : floor + (1 - floor) * mid;
     if (dropIdx >= 0) e = i < dropIdx ? floor + (0.8 - floor) * (i / Math.max(1, dropIdx)) : s.outro ? 0.3 : i === dropIdx ? 1 : 0.9;
     if (m.energy && m.energy[s.id] != null) e = Number(m.energy[s.id]);
@@ -419,8 +406,6 @@ const stack = (p, c, oct, dominant) => { const t = chord(p, c, oct, 0, dominant)
 
 const VEL = { x: 1, o: 0.6, g: 0.32, r: 0.7, t: 0.7 };
 
-// Buses: music (gain-automated: the breath before the drop, the ending, ducks under hits),
-// pad (also sidechained to the kick), fx (never automated: swells, crashes, the button).
 // Voice leading: of all inversions of `notes` near `center`, the one whose voices move least from `prev`.
 function voiceLead(notes, prev, center) {
   const n = notes.length, cands = [];
@@ -433,8 +418,7 @@ function voiceLead(notes, prev, center) {
   return cands.filter((v) => v[0] >= center - 9 && v.at(-1) <= center + 14).sort((a, b) => fit(a) - fit(b))[0] || notes;
 }
 
-// Groove: where each family sits against the grid and how hard it plays on each sixteenth. Drummers
-// lay the backbeat back a hair, push the hats, accent the beat; one sixteenth in four carries the weight.
+// Groove: per-family timing offset and velocity on each sixteenth (backbeat laid back, hats pushed).
 const HAT_ACCENT = [1, 0.5, 0.75, 0.55];
 function grooveOf(name, j, S) {
   const back = S.laidback ?? 0.006;
@@ -609,9 +593,8 @@ function playMotif(p, put, instFn, c, t, g, outro, shift) {
   });
 }
 
-// A four-bar phrase from the motif: statement on bar 1, an answer on bar 2 that turns the contour over
-// and stops on the third, the statement sequenced onto bar 3's chord, and a cadence on bar 4 that steps
-// into a long chord tone. Strong beats take chord tones; the line stays inside an octave and a half.
+// A four-bar phrase from the motif: statement, inverted answer, sequence on bar 3, cadence on bar 4.
+// Strong beats take chord tones; the line stays inside an octave and a half.
 function playPhrase(p, put, instFn, chords, grid, k0, steps, g, r, quiet) {
   const m = p.motif, lo = p.root + 12 * (p.S.leadOct ?? 0) - 3, hi = lo + 16;
   const fit = (x) => { while (x < lo) x += 12; while (x > hi) x -= 12; return x; };

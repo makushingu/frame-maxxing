@@ -1,6 +1,5 @@
-// fm beats <file|dir> — what the beat tracker found in a track, as text and (--plot) as a picture: the waveform with the
-// beats, bar lines, sections and drop candidates drawn on it, once for the whole track and once zoomed on ten seconds,
-// where a beat line that is off its kick is visible. Look at the picture before cutting a film to the numbers.
+// fm beats <file|dir> — what the beat tracker found, as text and (--plot) as a picture: the waveform with beats, bar lines,
+// sections and drops, whole and zoomed on ten seconds (where a beat off its kick shows).
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -143,8 +142,8 @@ export async function beats(input, flags = {}) {
   return lines.join('\n');
 }
 
-// The picture of an arrangement: what the film wants (dashed), the energy of the bars it was given (steps), the joins with their scores,
-// and below, the track's map with the stretches used.
+// The picture of an arrangement: wanted energy (dashed), the bars' energy (steps), joins with scores; below, the track's map.
+
 export function arrangeSvg(an, plan, { title = '' } = {}) {
   const a = plan.arrange, m = an.map, W = 1600, H = 640, X0 = 56, X1 = W - 24, cols = X1 - X0, D = plan.duration;
   const x = (t) => X0 + (t / D) * cols, col = { intro: '#868e96', build: '#f08c00', breakdown: '#1c7ed6', main: '#c92a2a', verse: '#5c940d', outro: '#868e96' };

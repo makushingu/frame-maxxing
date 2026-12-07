@@ -1,9 +1,6 @@
-// Sound effects: one catalogue of parametric designs (FM.sfx in a film, `fm sfx "words"` on its own). Each design is
-// fn(o, r, key) -> { sig: mono | [L, R], lead }: `lead` s of the sound come before the hit. o: dur (s), pitch (ratio),
-// intensity (0..1), note (scale degree); r: the take's rng; key(degree, octave): a note in the film's key.
-// Every take is audited (NaN, silence, clipping, DC, edges, clicks, a cut tail, digital silence inside) and rendered
-// again with another seed when it fails; finish() cuts the rumble, fades the edges and trims the silent tail.
-// Designs measured against earshot (MIT, Leonxlnx/earshot) film effects: rounded air swells, sub-led hits.
+// Sound effects (FM.sfx, `fm sfx "words"`). A design is fn(o: { dur, pitch, intensity, note }, r, key) -> { sig: mono | [L, R],
+// lead (s before the hit) }. Every take is audited and re-rendered with another seed when it fails.
+// Designs modelled on earshot (MIT, Leonxlnx/earshot) film effects.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof, noise, osc, partials, peakTo, reverse, rng, shape, sinp, undb } from './dsp.js';
@@ -27,8 +24,7 @@ const SCALE = [0, 2, 4, 5, 7, 9, 11];
 export const C_MAJOR = (d, oct) => { const i = Math.round(d) - 1, o = Math.floor(i / 7); return mtof(60 + SCALE[((i % 7) + 7) % 7] + 12 * (o + oct - 4)); };
 export const crush = (x, keep = 4, bits = 5) => { const q = Math.pow(2, bits - 1); let h = 0; for (let i = 0; i < x.length; i++) { if (i % keep === 0) h = Math.round(x[i] * q) / q; x[i] = h; } return x; };
 
-// Moving air (a whoosh): band noise under a rounded swell (Gaussian in dB, peaking at pk of its length) whose centre
-// follows the level, so the spectrum rises into the pass and sinks behind it; slow gusts; a low body; carried across.
+// Whoosh: band noise under a Gaussian-in-dB swell peaking at pk, its centre following the level; gusts, low body.
 export function air(r, dur, pk, f0, { q = 0.9, depth = 54, sink = 1.6, body = 0.35, travel = 0.6, gust = 0.3 } = {}) {
   const n = N(dur), lvl = new Float32Array(n), g = biquad(noise(dur, r), 'lp', 14);
   peakTo(g, 1);
@@ -102,8 +98,7 @@ export const SFX = {
 const chans = (sig) => (Array.isArray(sig) ? sig : [sig]);
 const peakOf = (sig) => { let m = 0; for (const c of chans(sig)) for (const v of c) m = Math.max(m, Math.abs(v)); return m; };
 
-// isolated jumps inside a sound: a 1 ms frame whose second difference stands 18 dB over every frame around it, packed
-// in 2 samples, away from the loudest moment (a strike is not a click)
+// clicks: a 1 ms frame whose second difference stands 18 dB over its neighbours, away from the loudest moment
 function clicks(x) {
   const F = 48, k = Math.floor((x.length - 2) / F);
   if (k < 24) return 0;
@@ -168,8 +163,7 @@ export function audit(sig, allow = '') {
   return w;
 }
 
-// a made sound as it ships: no rumble or DC (20 Hz high-pass), a 0.5 ms fade-in, the silent tail (-66 dB re peak)
-// cut with 12 ms kept and faded out; the peak stays where the design put it
+// as it ships: 20 Hz high-pass, 0.5 ms fade-in, silent tail (-66 dB re peak) cut with 12 ms kept and faded out
 export function finish(sig) {
   const cs = chans(sig).map((c) => biquad(c, 'hp', 20)), pk = peakOf(sig), fl = pk * undb(-66);
   let last = 0; for (const c of cs) for (let i = c.length - 1; i > last; i--) if (Math.abs(c[i]) > fl) { last = i; break; }
@@ -181,8 +175,7 @@ export function finish(sig) {
 }
 
 export const TRIES = 4; // the first take and up to three new seeds
-// One clean take of a design: { sig, lead, seed, warnings, tries }. The first take that passes the audit, else the one
-// with the fewest warnings. `seed` (number or string) picks the take; a retry adds 101 (or ':k').
+// One clean take: { sig, lead, seed, warnings, tries } — first to pass the audit, else fewest warnings; a retry adds 101 (or ':k').
 export function take(name, o = {}, seed = 0, key = C_MAJOR) {
   const d = SFX[name];
   if (!d) throw new FmError(`unknown sound effect: ${name}`);

@@ -1,9 +1,5 @@
-// Real-instrument samples. `fm samples build` assembles a pack of public-domain recordings (piano, string
-// section, harp, mallets, guitar, flute, horn, a drum kit…); when it is installed, the score plays those
-// instruments from the recordings — nearest sample, resampled to pitch, velocity picks the layer, round
-// robins alternate — and everything else (and every instrument when there is no pack) stays synthesized.
-// sampler()/hit() return mono, as they always did; samplerStereo()/hitStereo() return { L, R } with the
-// recorded stereo image (a mono recording gives L === R, the same array).
+// Real-instrument samples from the pack `fm samples build` assembles (nearest sample, resampled, velocity layers,
+// round robins); without it everything stays synthesized. sampler()/hit() return mono, *Stereo() { L, R }.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -124,9 +120,8 @@ function unpitched(id, { gain = 1 } = {}, stereo) {
   };
 }
 
-// A pitched instrument as (f, sec, vel, r) → mono, the same shape as the synth voices. `release` is the fade-out
-// in seconds; release: true (or relSample: true) also lays the recorded key-release noise over the note's end
-// when the instrument has one (the piano does) — the fade is then a short 0.12 s damper fade at most.
+// A pitched instrument as (f, sec, vel, r) → mono. `release`: fade-out (s); release: true (or relSample: true) adds
+// the recorded key-release noise when there is one (fade then 0.12 s at most).
 export function sampler(id, opts = {}) {
   const v = pitched(id, normalize(opts), false);
   return v && ((f, sec, vel, r) => v(f, sec, vel, r).L);

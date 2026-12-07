@@ -1,8 +1,5 @@
-// What a score sounds like at a glance — its tempo, key and band — so `fm sound` can say when a film's music is
-// the same music as the bundled example scores or as the films made recently on this machine.
-// 2026-10-22: ten test films in a row (two products, four skill versions) all played Signal's band — synpluck,
-// supersaw, violins, piano, synbass, an 808 and a pop kit, same gains — at 120 BPM in E/A/D minor: the agent
-// copied the closest example score's header every time, and every film sounded the same.
+// What a score sounds like at a glance (tempo, key, band), so `fm sound` can say when a film's music repeats
+// the bundled example scores or the films made recently on this machine.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -25,8 +22,7 @@ export function soundprint(text) {
 const jaccard = (a, b) => { const A = new Set(a), B = new Set(b); let n = 0; for (const x of A) if (B.has(x)) n++; return n / (A.size + B.size - n || 1); };
 
 // Two soundtracks are "the same music" when they share most of the band, or half of it at a nearby tempo.
-// (A live film, 2026-10-22, answered the warning by swapping two of Signal's seven instruments at 120 BPM:
-// 56 % shared, 8 BPM apart — still the same film to the ear.)
+
 export function alike(a, b) {
   const band = jaccard(a.band, b.band), tempo = Math.abs(a.bpm - b.bpm);
   return { band: +band.toFixed(2), tempo, same: band >= 0.7 || (band >= 0.5 && tempo <= 12) };

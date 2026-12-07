@@ -1,9 +1,5 @@
-// Composer mode. The agent writes the score — melody, harmony, voicing, dynamics, pedal, ritardando — in
-// ABC notation (the text notation language models already read and write), and this file performs it:
-// a tempo map with ritardandos, fermatas and a breath at phrase ends; velocity from the dynamics, with the
-// melody voice and a chord's top note brought forward; chords rolled a little; the melody a few
-// milliseconds ahead of the accompaniment; the sustain pedal holding the harmony. The rule-based styles
-// in score.js are the fallback; this is how a film gets music written for it.
+// Composer mode: the agent writes the score in ABC notation and this file performs it (tempo map, dynamics,
+// rolled chords, pedal). The rule-based styles in score.js are the fallback.
 //
 // Supported ABC: X T M L Q K headers, V: voices (with inst= role= gain= transpose=), inline [K:] [M:]
 // [Q:] [V:], notes with ^ _ = accidentals (held through the bar), octave , ', lengths 2 /2 3/2 /,
@@ -11,13 +7,10 @@
 // !crescendo(! !crescendo)! !diminuendo(! !diminuendo)! !fermata! !accent! (or >), !ped! !ped-up!,
 // and two extensions: !rit(! … !rit)! (slow down by ~30 % across the span) and !breath!.
 //
-// For launch films: a voice with inst=drums (kit=pop|acoustic|808|cinematic|lofi|gated|chip|folk) reads its notes on the General
-// MIDI drum map — C,, kick, ^C,, rim, D,, snare, ^D,, clap, ^F,, hat, ^A,, open hat, A,, tom, ^C, crash,
-// ^F, tambourine, ^A shaker. Cue marks become sound design on the beat: !hit! (impact on the reveal),
-// !rise(! … !rise)! (a riser that lands where it closes), !mark:name! (a named moment, for lining the score
-// up with the film's scenes). Edits on the whole mix, the way an editor cuts music to picture:
-// !filter(! … !filter)! (muffled, opening up to full brightness), !stop(! … !stop)! (a tape stop: the band
-// slows and sinks to silence), !stutter(! … !stutter)! (the span's first sixteenth repeated, a beat repeat).
+// inst=drums (kit=pop|acoustic|808|cinematic|lofi|gated|chip|folk) reads the GM drum map: C,, kick, ^C,, rim,
+// D,, snare, ^D,, clap, ^F,, hat, ^A,, open hat, A,, tom, ^C, crash, ^F, tambourine, ^A shaker.
+// Cues: !hit!, !rise(! … !rise)!, !mark:name!; whole-mix edits: !filter(!…!filter)! (muffled → open),
+// !stop(!…!stop)! (tape stop), !stutter(!…!stutter)! (first sixteenth repeated).
 
 const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const MODES = { '': [0, 2, 4, 5, 7, 9, 11], maj: [0, 2, 4, 5, 7, 9, 11], ion: [0, 2, 4, 5, 7, 9, 11], m: [0, 2, 3, 5, 7, 8, 10], min: [0, 2, 3, 5, 7, 8, 10], aeo: [0, 2, 3, 5, 7, 8, 10],
@@ -83,8 +76,7 @@ export function parseAbc(text) {
   if (!order.length) vdef('1');
   const [mn, md] = meterOf(head.M);
   const st = Object.fromEntries(order.map((v) => [v, { beat: 0, acc: {}, dyn: DYN.mf, ramp: null, tieFrom: null, repeatStart: 0, lastRepeat: -1, bar: 1, barStart: 0 }]));
-  // A key change holds from its beat on, for every voice, whichever voice wrote it (voices are read one after
-  // another, so a key kept as running state leaked from the end of one voice into the start of the next).
+  // A key change holds from its beat on, for every voice (not running state: voices are read one after another).
   const keys = [{ beat: 0, key: keySignature(head.K) }], warnings = [];
   const cues = [], riseOpen = {};
   const events = [], tempo = [{ beat: 0, qpm: qpmOf(head.Q) || 90 }], rits = [], breaths = [], fermatas = [], pedal = {}, ramps = [];
@@ -240,12 +232,9 @@ export function tempoMap(score, { rubato = 0.05, phraseBars = 4, warp = null } =
   };
 }
 
-// Fitting the score to the picture: each !mark:name! with a time in `align` must sound at that time. The
-// written tempo is scaled per stretch between consecutive marks (rits, fermatas and breaths keep their
-// shape) until every mark lands within a millisecond; before the first mark and after the last the
-// nearest stretch's scale holds. One mark only moves the start. Returns the time map, where the score
-// starts, and per stretch how far the tempo had to bend (the composer should re-bar a stretch that bends
-// more than ~8 %: that is a phrase of the wrong length, not a tempo).
+// Fit the score to the picture: each !mark:name! in `align` sounds at its time; tempo is scaled per stretch
+// between marks (nearest scale holds outside; one mark only moves the start). Returns the time map, start
+// and per-stretch bend (> ~8 % means a phrase of the wrong length).
 export function fit(score, align = {}, { rubato = 0.05 } = {}) {
   const seen = new Set();
   const marks = (score.cues || []).filter((c) => c.type === 'mark' && align[c.name] != null && !seen.has(c.beat) && seen.add(c.beat)).sort((x, y) => x.beat - y.beat)
@@ -269,10 +258,8 @@ export function fit(score, align = {}, { rubato = 0.05 } = {}) {
   return { sec, start, marks: marks.map((m) => ({ ...m, at: start + sec(m.beat) })), stretches };
 }
 
-// Performance plan: when each note starts and ends (seconds), how hard, and through which pedal. A pedal
-// either follows the score's !ped! marks or, for piano voices without marks, changes with the harmony:
-// down on every bar (and half bar in slow 4/4), released just before the next change.
-// With `align` ({ markName: seconds }) the score is fitted to those moments first (see fit).
+// Performance plan: note start/end (seconds), velocity, pedal (!ped! marks, or for unmarked piano: down every
+// bar, half bar in slow 4/4). With `align` ({ markName: seconds }) the score is fitted first (see fit).
 export function perform(score, { start = 0, rubato, seed = 1, align = null } = {}) {
   let a = seed >>> 0 || 1;
   const rand = () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -324,25 +311,20 @@ export function perform(score, { start = 0, rubato, seed = 1, align = null } = {
   return { notes, cues, end, start, fit: fitted, sec: (b) => start + sec(b) };
 }
 
-// Sound the performance: each note through its instrument, held to its pedal release, louder with velocity
-// on a curve (a piano's loudness grows faster than linearly with how hard it is struck).
-// The General MIDI drum map, and what each kit plays for it (names in score.js DRUMS; acoustic kits play
-// the recorded kit where the sample pack has it).
+// The General MIDI drum map, and what each kit plays for it (names in score.js DRUMS).
 export const GM_DRUMS = { 35: 'kick', 36: 'kick', 37: 'rim', 38: 'snare', 40: 'snare', 39: 'clap', 42: 'hat', 44: 'hat', 46: 'ohat', 41: 'tom', 43: 'tom', 45: 'tom', 47: 'tom', 48: 'tom', 50: 'tom', 49: 'crash', 57: 'crash', 54: 'tamb', 70: 'shaker', 75: 'woodblock', 76: 'woodblock' };
 export const DRUM_KITS = {
   pop: { kick: 'kick', snare: 'snare', clap: 'clap', hat: 'hat', ohat: 'ohat', tamb: 'shaker' },
   acoustic: { kick: 'kicksoft', snare: 'snare', hat: 'hat', ohat: 'ohat', tamb: 'shaker' },
   808: { kick: 'kick808', snare: 'clap', hat: 'hat808', tamb: 'shaker' },
   cinematic: { kick: 'taiko', snare: 'snarebig', hat: 'shaker', ohat: 'crash', tom: 'taiko' },
-  // the rest of score.js's drum voices, reachable from a score: a dusty boom-bap kit, the gated 80s snare,
-  // the 8-bit kit, and body percussion (stomp, snaps, frame drum) for folk and acoustic songs
+  // boom-bap, gated 80s snare, 8-bit, and body percussion for folk
   lofi: { kick: 'kicksoft', snare: 'snarelofi', clap: 'snap', hat: 'hat', ohat: 'ohat', tamb: 'shaker' },
   gated: { kick: 'kick', snare: 'snaregated', clap: 'snaregated', hat: 'hat', ohat: 'ohat', tamb: 'shaker' },
   chip: { kick: 'kickchip', snare: 'snarechip', clap: 'snarechip', hat: 'hatchip', ohat: 'hatchip', tamb: 'hatchip' },
   folk: { kick: 'stomp', snare: 'snap', clap: 'clap', hat: 'shaker', ohat: 'shaker', tom: 'frame', rim: 'woodblock', tamb: 'shaker' },
 };
-// A bowed or blown note is shaped by the player, not the sample: the bow or breath eases in (slower when
-// soft), a long note swells and relaxes (messa di voce), and its tail eases out instead of stopping.
+// Bowed/blown notes: eased attack (slower when soft), messa di voce swell, eased tail.
 function bow(sig, held, vel) {
   const chans = sig.L ? (sig.R === sig.L ? [sig.L] : [sig.L, sig.R]) : [sig];
   const att = Math.min(0.16, Math.max(0.03, held * 0.2) * (1.3 - vel * 0.6)) * 48000, hold = held * 48000;

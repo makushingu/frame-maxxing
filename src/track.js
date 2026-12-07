@@ -1,11 +1,6 @@
-// External music — a track someone else made (the user's own, one an AI tool generated, one from a library)
-// used as the film's music bed instead of the synthesized one.
-//   planTrack(analysis, …)   which part of the file plays when: start offset, bar-line loops with crossfades when the
-//                            track is shorter than the film, a bar-aligned fade-out at the end; and the track's beats,
-//                            downbeats, sections and drops in FILM time (what FM.beat / FM.downbeat / FM.drop read)
-//   renderTrack(pcm, plan, …) the audio of that plan
-//   the project side         assets/music/<file>, the FM.music({ src }) declaration, <script id="fm-beats"> (the
-//                            film-time beat map the runtime reads; assets/music.beats.json is the same data to look at)
+// External music (the user's own track, an AI-generated or library one) as the film's music bed.
+// planTrack: what plays when (offset, loops, re-cut, fade) and the beat map in FILM time; renderTrack: its audio;
+// then the project side: assets/music/<file>, the FM.music({ src }) declaration and <script id="fm-beats">.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
@@ -50,15 +45,10 @@ function regrid(an, bpm, end) {
   return { beats, downbeats };
 }
 
-// analysis: beats.js output for the whole file. Options:
-//   start     seconds into the file where the music begins under the film's first frame
-//   bpm       override: the tempo is this, on the detected downbeat (a track whose tempo you know)
-//   duration  length of the film
-//   fade      length of the closing fade-out (default: two beats, 1–1.5 s)
-//   tail      seconds of the beat map kept past the end of the film (default 10)
+// an: beats.js output. Options: start (s into the file), bpm (override, on the detected downbeat), duration (film),
+// fade (default two beats, 1–1.5 s), tail (s of beat map past the film's end, default 10)
 export function planTrack(an, o = {}) {
-  // With the decoded audio (`pcm`, at the stretch the plan will play at) every candidate arrangement is rendered and measured, and one that has a
-  // loudness jump over 6 dB within half a second that the track does not make itself is refused for the next candidate: a hard veto, not a warning.
+  // with `pcm`, each candidate is rendered and one with a loudness jump over 6 dB in 0.5 s the track lacks is refused (hard veto)
   if (!o.pcm || !o.film || o.arrange === 'off') return planOne(an, o);
   const tries = o.maxTries || 30;
   for (let k = 0; k < tries; k++) {
@@ -73,8 +63,7 @@ export function planTrack(an, o = {}) {
 function planOne(an, { start = 0, bpm = null, duration, fade = null, tail = 10, film = null, arrange = 'auto', only = null, pick = 0 } = {}) {
   if (!(duration > 0)) throw new FmError('planTrack needs the film duration');
   const fileEnd = Math.min(an.end || an.duration, an.duration);
-  // a tempo given by the user was already fitted by the analysis (phase and the last percent of the period); a plain number
-  // over an analysis made without it is laid on the detected bar line
+  // a user tempo already fitted by the analysis stays; a plain number over an analysis without it is laid on the detected bar line
   const fitted = !!an.fit?.forcedBpm, override = bpm > 0 && !fitted && Math.abs(bpm - an.bpm) > 0.05;
   const grid = override ? regrid(an, bpm, fileEnd) : { beats: an.beats, downbeats: an.downbeats };
   const usable = (bpm > 0) || (an.confidence >= LOW_CONFIDENCE && grid.beats.length >= 4);
@@ -140,8 +129,7 @@ function planOne(an, { start = 0, bpm = null, duration, fade = null, tail = 10, 
 
 // ---------- the audio ----------
 
-// pcm: { L, R } at RATE (beats.js decode). Returns { L, R } of N(duration) samples: the segments laid out with
-// equal-power crossfades at the joins, a 10 ms fade-in, the closing fade-out.
+// pcm: { L, R } at RATE → { L, R } of the film's length: equal-power crossfades at joins, 10 ms fade-in, closing fade-out.
 export function renderTrack(pcm, plan) {
   const n = S(plan.duration), L = new Float32Array(n), R = new Float32Array(n), fileN = plan.fileEnd ? S(plan.fileEnd) : pcm.L.length;
   for (const seg of plan.segs) {
@@ -259,8 +247,7 @@ function setKey(obj, key, value) {
   return obj.replace(/^\{\s*/, () => `{ ${key}: ${value}, `);
 }
 
-// Declare the external music in index.html: update the first FM.music({ … }) object, or add `FM.music({ src })`
-// (and vendor/fm.js when the page does not load it yet). start / bpm are only written when given.
+// Declare the music in index.html: update the first FM.music({ … }) or add one (and vendor/fm.js when missing).
 export function setMusicDecl(html, { src, start = null, bpm = null, name = null, arrange = null, stretch = null }, root = null) {
   const set = { src: jsString(src), ...(arrange ? { arrange: jsString(arrange) } : {}), ...(stretch != null ? { stretch: String(Number(stretch)) } : {}), ...(name ? { name: jsString(name) } : {}), ...(start != null ? { start: String(Number(start)) } : {}), ...(bpm != null ? { bpm: String(Number(bpm)) } : {}) };
   const calls = musicCalls(html);
@@ -284,8 +271,8 @@ export function setMusicDecl(html, { src, start = null, bpm = null, name = null,
   return out;
 }
 
-// Copy `file` into the project's assets/music/ (kept when it is already there) and declare it. Returns the
-// project-relative path. `credit`: a line for assets/music/CREDITS.md (licences that ask for attribution).
+// Copy `file` into assets/music/ and declare it; returns the project-relative path. `credit`: a line for assets/music/CREDITS.md.
+
 export function attachMusic(project, file, { start = null, bpm = null, name: title = null, credit = null, arrange = null, stretch = null } = {}) {
   const abs = resolve(file);
   if (!existsSync(abs)) throw new FmError(`no such music file: ${abs}`);

@@ -1,26 +1,6 @@
-// fm beats — find the pulse of a piece of music someone else made (their own track, an AI-generated one), so
-// scene cuts can sit on real beats instead of a synthesized grid. Pure JS, no dependencies; ffmpeg is only
-// used to decode. Method: spectral-flux onset envelope (3 bands, bass weighted, hop 10 ms) → autocorrelation
-// for the period → Ellis (2007) dynamic-programming beat tracker for the phase → a robust line fit through the
-// tracked beats (sub-frame accuracy, drift-free tempo) → downbeat from bass accent + energy rise on 4 phases →
-// bar-level loudness for sections and drops.
-//
-// analyzeFile(file) / analyze(pcm) returns (all times in seconds from the start of the audio):
-//   {
-//     bpm,         // fitted over the whole track (not an integer, e.g. 127.98); a steady tempo comes out to ~0.01 bpm
-//     confidence,  // 0–1; < 0.3 means "no clear pulse": bpm/beats/downbeats are a best guess, trust `sections`;
-//                  // lowered (at most by half) when another count of the pulse (3:4, 4:3, 2:3, 3:2) fits about as well
-//     alternatives: [{ ratio, bpm, score, onset, bars, matched, residualMs, steady }],  // other counts, score relative to `bpm` (1 = as good)
-//     fit,         // { method: 'steady' | 'tracked', residualMs, driftMs, matched, … }: one straight line through the
-//                  // onsets (residual in ms, worst 30 s window's offset) or, when the tempo moves, per-beat tracking
-//     bars,        // how the bar line was chosen: { basis: 'chords' | 'accent', chordContrast, … }
-//     beats: [t],      // every beat, regular grid when the tempo is steady, raw tracker output when it drifts
-//     downbeats: [t],  // first beat of each bar, 4/4 assumed (every 4th entry of `beats`), where the chords change
-//     sections: [{ start, end, energy }],  // loudness segments cut on bar lines (4 s blocks when no pulse); energy 0–1, 1 = loudest
-//     drops: [{ t, score }],  // up to 3 candidates, t on a downbeat, score 0–1 = size of the energy jump, best first
-//     end,         // where the music really stops (last point above the silence threshold)
-//     duration,    // length of the decoded file
-//   }
+// fm beats — find the pulse of someone else's music so cuts sit on real beats. Pure JS; ffmpeg only decodes.
+// Spectral-flux onsets → autocorrelation (period) → comb / Ellis DP (phase) → robust line fit → downbeats from chords + accent.
+// analyze() returns { bpm, confidence, alternatives, fit, bars, beats, downbeats, sections, drops, map, end, duration } (seconds).
 import { spawnSync } from 'node:child_process';
 import { FmError } from './project.js';
 
@@ -85,12 +65,10 @@ function makeFFT(n) {
 const WIN = 512; // at ~12 kHz = 43 ms; 23 Hz bins, so the bass band (bins 1–6) resolves a kick
 const BANDS = [[1, 7], [7, 33], [33, 256]]; // bass 23–140 Hz, mid to ~750 Hz, highs to 6 kHz
 const BAND_W = [2, 1, 1]; // the kick decides where the beat is, hats only add
-// Flux peaks sit this much before the acoustic onset (log compression fires as soon as the hit enters the
-// window tail); measured on synthetic drums with known onsets.
+// flux peaks sit this much before the acoustic onset (log compression fires as the hit enters the window tail)
 const FLUX_LEAD = 0.009;
 
-// Decimate to ~12 kHz, STFT with hop 10 ms, log-magnitude half-wave flux per band, plus raw bass magnitude
-// (linear, so accents survive) and block RMS at the full rate.
+// ~12 kHz STFT (hop 10 ms): log-magnitude flux per band, linear bass magnitude (accents survive), block RMS at full rate.
 function features({ L, R, rate }, perSec = 100) {
   const D = Math.max(1, Math.round(rate / 12000)), r2 = rate / D, hop = Math.round(r2 / perSec), n = L.length;
   const m = Math.floor(n / D), y = new Float32Array(m);
@@ -112,8 +90,7 @@ function features({ L, R, rate }, perSec = 100) {
       if (k < 7) { bass[f] += a; bandLo[f] += a * a; } else if (k >= 107) bandHi[f] += a * a; // < 160 Hz and > 2.5 kHz, as power
     }
     for (let k = 1; k < WIN / 2; k++) {
-      // SuperFlux (Böck 2013): compare with the max of the neighbouring bins of the previous frame, so a
-      // sustained chord whose partials beat against each other does not read as a stream of onsets
+      // SuperFlux (Böck 2013): max of neighbouring previous bins, so a sustained chord's beating partials are not onsets
       const d = cur[k] - Math.max(prev[k - 1], prev[k], prev[k + 1]);
       if (f > 1 && d > 0) for (let b = 0; b < BANDS.length; b++) if (k >= BANDS[b][0] && k < BANDS[b][1]) { flux[b][f] += d; break; }
     }
@@ -134,7 +111,7 @@ function envelope(flux, nF, hopSec) {
   const e = new Float32Array(nF);
   flux.forEach((fl, b) => {
     let mean = 0; for (let i = 0; i < nF; i++) mean += fl[i]; mean /= nF;
-        const k = BAND_W[b] / (mean + 0.1); // absolute floor (drums sit at 0.25–2 per band, a steady chord at <0.06): an empty band stays quiet instead of being normalized up to noise
+        const k = BAND_W[b] / (mean + 0.1); // absolute floor: an empty band stays quiet instead of being normalized up to noise
     for (let i = 0; i < nF; i++) e[i] += fl[i] * k;
   });
   const w = Math.max(3, Math.round(0.1 / hopSec)), pre = new Float64Array(nF + 1);
@@ -161,9 +138,8 @@ function acorr(x, maxLag) {
 }
 const at = (a, x) => { if (x <= 0) return a[0]; if (x >= a.length - 1) return a[a.length - 1]; const i = Math.floor(x); return a[i] + (a[i + 1] - a[i]) * (x - i); };
 
-// Period (frames, fractional) of the beat. Candidates 60–240 bpm scored by autocorrelation plus its
-// harmonics (a real beat repeats at 2× and 4× too) with a broad prior around 120; folded into 70–180;
-// above 150 a double-time mistake is checked against bass periodicity and onset periodicity.
+// Beat period (frames): 60–240 bpm scored by autocorrelation + harmonics, prior around 120, folded into 70–180;
+// above 150 a double-time mistake is checked against bass and onset periodicity.
 function tempo(env, bassEnv, hopSec) {
   const maxLag = Math.round(4 * 60 / 60 / hopSec) + 2, ac = acorr(env, maxLag), acB = acorr(bassEnv, maxLag);
   const lag = (bpm) => 60 / bpm / hopSec;
@@ -211,9 +187,8 @@ function peakNear(env, b, r = 2) {
   return den < 0 ? p + clamp(0.5 * (a - d) / den, -0.5, 0.5) : p;
 }
 
-// Global grid t = (ph + k·p)·hop: scan period (±3 % around the autocorrelation estimate) and phase for the
-// grid whose beats sit on the highest envelope, then polish. This is what pins the phase to the kick when an
-// intro has only off-beat hats, and gives a drift-free tempo. `quality` = envelope at the beats / average.
+// Global grid t = (ph + k·p)·hop: scan period (±3 %) and phase for the highest envelope at the beats, then polish.
+// `quality` = envelope at the beats / average.
 function comb(x, P) {
   const n = x.length, s = new Float32Array(n + 1);
   for (let i = 0; i < n; i++) s[i] = 0.25 * (x[i - 1] ?? x[i]) + 0.5 * x[i] + 0.25 * (x[i + 1] ?? x[i]);
@@ -228,12 +203,8 @@ function comb(x, P) {
 
 // ---------- fine fit of a steady tempo ----------
 
-// Generated and sequenced music is mostly a fixed tempo, often a whole or almost whole number of bpm. The grid from `comb`
-// is good to a fraction of a percent, which is 50–150 ms by the end of a track. This refits it on a 2.7 ms onset envelope:
-// scan period and phase for the grid that sits on the most onset energy, then least squares through the onset peaks
-// found near each grid beat (outliers dropped), and compare 30 s windows with the global line. `steady` says the single line
-// explains the track (every window within 15 ms of it); when it does not, the caller falls back to per-beat tracking.
-// All times are in seconds on the envelope's own clock (add FLUX_LEAD for the acoustic onset).
+// Refit a steady grid on the fine envelope: scan period/phase, robust least squares through nearby onset peaks, then compare
+// 30 s windows with the line. `steady` = every window within 15 ms. Times on the envelope's clock (add FLUX_LEAD).
 function fitSteady(x, hopSec, P0, end, span = 0.025) {
   const n = x.length, s = new Float32Array(n + 1);
   for (let i = 0; i < n; i++) s[i] = 0.25 * (x[i - 1] ?? x[i]) + 0.5 * x[i] + 0.25 * (x[i + 1] ?? x[i]);
@@ -298,10 +269,7 @@ function fineEnv(L, R, rate, len) {
 // ---------- harmony: where the chords change ----------
 
 const MEDIAN = 9, CHROMA_WIN = 2048, CHROMA_HOP = 256; // at 12 kHz: 5.9 Hz bins, a frame every 21 ms
-// Pitch-class energy per frame (12 values, summed to 1), from 100–1600 Hz where chords and bass lines live, and the
-// novelty of it: how different the 0.2 s after a moment sounds from the 0.2 s before. A chord changes on a bar line far
-// more often than on any other beat, which is what decides where the bars are when the drums cannot (a kick that
-// is strongest on beat 2, a 16th-note groove).
+// Pitch-class energy per frame (130–1600 Hz, summed to 1) and its novelty (0.2 s after vs before): chords change on bar lines.
 function harmony({ L, R, rate }) {
   const D = Math.max(1, Math.round(rate / 12000)), r2 = rate / D, m = Math.floor(L.length / D), y = new Float32Array(m);
   for (let i = 0; i < m; i++) { let s = 0; for (let k = 0; k < D; k++) s += L[i * D + k] + R[i * D + k]; y[i] = s / (2 * D); }
@@ -318,8 +286,7 @@ function harmony({ L, R, rate }) {
     for (let k = 1; k < CHROMA_WIN / 2; k++) if (pc[k] >= 0) { const a = Math.sqrt(Math.hypot(re[k], im[k])); C[f * 12 + pc[k]] += a; tot += a; }
     if (tot > 0) for (let c = 0; c < 12; c++) C[f * 12 + c] /= tot;
   }
-  // a drum hit smears the chroma for a few frames and is gone; a chord change is a step that stays. A running median over ~0.2 s
-  // removes the first and keeps the second.
+  // running median over ~0.2 s: removes drum smears, keeps chord steps
   const med = new Float32Array(C.length), win = new Float32Array(MEDIAN);
   for (let c = 0; c < 12; c++) for (let f = 0; f < nF; f++) {
     for (let k = 0; k < MEDIAN; k++) win[k] = C[Math.min(nF - 1, Math.max(0, f + k - (MEDIAN >> 1))) * 12 + c];
@@ -336,9 +303,7 @@ function harmony({ L, R, rate }) {
 // novelty at time t (seconds): the boundary between frame f-1 and f sits half a frame before frame f's centre
 const novAt = (H, t) => { const x = t / H.hopSec + 0.5; if (x <= 0 || x >= H.nF - 1) return 0; const i = Math.floor(x); return H.nov[i] + (H.nov[i + 1] - H.nov[i]) * (x - i); };
 
-// How often the chords change, as a list of periods (seconds, with weights): the peaks of the chord-change novelty's autocorrelation.
-// A progression repeats every 2, 4, 8 bars, so the strong periods are whole multiples of the half bar of the right count and
-// not of a wrong one (a dotted-eighth echo at 4:3 of the beat has a bar 3/4 as long, and the progression does not divide into it).
+// Chord-change periods (seconds, weighted): peaks of the novelty's autocorrelation; whole multiples of the right half bar.
 function chordPeriods(H, end) {
   const a = Math.ceil(3 / H.hopSec), b = Math.min(H.nF - 1, Math.floor((end - 1) / H.hopSec)), n = b - a;
   if (n < 400) return [];
@@ -387,10 +352,8 @@ function chordOf(chroma) {
   return { name: NOTE[best.root] + (best.mode === 'minor' ? 'm' : ''), conf: r3(best.c - second), fit: r3(best.c) };
 }
 
-// Per bar (between consecutive downbeats): loudness, brightness, low end, the chord, chroma of the head and the tail half
-// (what a cut into or out of the bar sounds like); then the bars grouped into segments (intro / build / breakdown / main / outro / verse)
-// with an energy grade, and the bars that can end a film (the tonic chord, followed by a decay or by the end).
-// All the numbers a re-arrangement needs, so a track is analysed once and cut many ways.
+// Per bar: loudness, brightness, low end, chord, head/tail chroma; then segments with an energy grade, closers, lifts,
+// opening and ending: everything a re-arrangement needs, so a track is analysed once and cut many ways.
 function buildBarMap({ F, H, downbeats, end, ms, beatLen }) {
   if (downbeats.length < 3) return null;
   const edges = downbeats.filter((t) => t < end - 0.2);
@@ -464,9 +427,8 @@ function buildBarMap({ F, H, downbeats, end, ms, beatLen }) {
 
 // ---------- analysis ----------
 
-// Where the music stops. Active = RMS above -55 dBFS; gaps under 0.4 s do not split it. When the last active stretch is short
-// (≤ 4 s), follows a silence of at least 1 s, and is at least 12 dB under the loudest part of what comes before it, it is a
-// separate piece (a spoken label), not the end of the music; the music ends where the stretch before it does.
+// Where the music stops (RMS above -55 dBFS, gaps < 0.4 s ignored). A short (≤ 4 s), quiet (≥ 12 dB under) stretch after
+// ≥ 1 s of silence is a separate piece (a spoken label): the music ends before it.
 function musicEnd(rms, blockSec, duration) {
   const act = []; let cur = null;
   for (let b = 0; b < rms.length; b++) if (rms[b] > 0.0018) { const t0 = b * blockSec, t1 = (b + 1) * blockSec; if (cur && t0 - cur.b < 0.4) { cur.b = t1; cur.peak = Math.max(cur.peak, rms[b]); } else { cur = { a: t0, b: t1, peak: rms[b] }; act.push(cur); } }
@@ -487,10 +449,7 @@ function musicEnd(rms, blockSec, duration) {
 // opts.bpm: the tempo is known (the grid's period is fitted within 1 % of it, the phase freely)
 export function analyze({ L, R, rate }, opts = {}) {
   const duration = L.length / rate, F = features({ L, R, rate }), { hopSec, nF } = F;
-  // end of the music: last block above -55 dBFS RMS
-  // Platforms append a short spoken label after the music ("generated by AI"): a quiet gap, then about two seconds of speech 15–25 dB
-  // under the music. That is not music: `end` is where the music stops, and everything after the gap is reported as `tail` and
-  // never reaches a film (looping, the closing fade, re-cutting and the beat map all stop at `end`).
+  // `end` = where the music stops; a spoken label after it is reported as `tail` and never reaches a film
   const { end, tail } = musicEnd(F.rms, F.blockSec, duration);
   const nUse = Math.max(8, Math.min(nF, Math.ceil(end / hopSec) + 1));
   const env = envelope(F.flux, nF, hopSec).subarray(0, nUse);
@@ -502,8 +461,7 @@ export function analyze({ L, R, rate }, opts = {}) {
   sd = Math.sqrt(sd / nUse) || 1;
   const x = env.map((v) => v / sd);
 
-  // tempo from the autocorrelation, phase and exact period from the comb; the DP tracker (Ellis) is what we
-  // fall back to when the tempo wanders and no single grid fits
+  // tempo from the autocorrelation, phase and period from the comb; the Ellis tracker when no single grid fits
   const tp = tempo(x, bassEnv, hopSec), cb = comb(x, tp.period);
   const fr = track(x, tp.period), ts = fr.map((b) => peakNear(x, b) * hopSec + FLUX_LEAD);
   // the grid holds when it sits on a clearly stronger envelope than chance, or when the tracker agrees with it
@@ -515,11 +473,8 @@ export function analyze({ L, R, rate }, opts = {}) {
   // refit the grid on a finer envelope (see fitSteady); a track the single line does not explain is tracked beat by beat
   let st = fitSteady(xf, FINE_HOP, forced ? 60 / forced : gridOK ? cb.p * hopSec : tp.period * hopSec, end, forced ? 0.01 : 0.025);
 
-  // Is this the right count? A grid at 3:4 or 4:3 of the pulse (a dotted-eighth echo, a triplet layer) fits the onsets as
-  // well as the beat does. Each candidate tempo is refitted and scored on three things: how much onset energy its grid sits
-  // on, and how sharply the chords change on ITS bar lines (peak to mean of the chord-change novelty folded at its bar
-  // period; a wrong count smears it). The three multiply into `score`. 2:1 and 1:2 (the same pulse counted twice as fast or
-  // slow) are listed but never chosen: that is a matter of feel, not of fit.
+  // Right count? Each related tempo (3:4, 4:3…) is refitted and scored: onset energy × chord sharpness on its bar lines × period fit.
+  // 2:1 and 1:2 are listed but never chosen (a matter of feel, not of fit).
   const fold = (per) => { const nb = 24, b = new Float64Array(nb), c = new Float64Array(nb); for (let t = 4; t < end - 2; t += 0.01) { const k = Math.floor(((t % per) / per) * nb); b[k] += novAt(H, t); c[k]++; } const v = Array.from(b, (q, i) => q / (c[i] || 1)), m = v.reduce((a, q) => a + q, 0) / nb; return m > 0 ? Math.max(...v) / m : 1; };
   const P = chordPeriods(H, end); // when the chords change: periods that are whole multiples of the right half bar
   const table = (period0, ratios) => ratios.map(([name, r]) => {
@@ -531,7 +486,7 @@ export function analyze({ L, R, rate }, opts = {}) {
     return { ratio: name, st: c, bpm: Math.round((60 / c.period) * 100) / 100, onset: r3(q), bars: r3(ch), chords: r3(pf), matched: r3(c.matched), residualMs: Math.round(c.rms * 10000) / 10, steady: c.steady, score };
   }).filter(Boolean);
   const SAME = [['1', 1]], FAMILY = [['1:2', 0.5], ['2:1', 2], ['3:4', 0.75], ['4:3', 4 / 3], ['2:3', 2 / 3], ['3:2', 1.5]];
-  const SWITCH = 2.25; // a 3:2-type candidate must score this many times the pulse found first. On the ten reference tracks (human-annotated beats from two models) every value from 1.0 to about 5 gives the same, correct answer: no wrong candidate scores above 0.48 of the right count, the two right switches score above 2.25 by a wide margin (see the margins in test/refpack.test.js)
+  const SWITCH = 2.25; // a 3:2-type candidate must score this many times the pulse found first (margins: test/refpack.test.js)
   let alternatives = [], ambiguity = 0, switchedFrom = null;
   if (st && st.steady && !forced) {
     let rows = table(st.period, [...SAME, ...FAMILY]);
@@ -552,8 +507,7 @@ export function analyze({ L, R, rate }, opts = {}) {
     beats = ts.map(r3).filter((v) => v <= end + 1e-9);
     period = ts.length > 1 ? (ts.at(-1) - ts[0]) / (ts.length - 1) : tp.period * hopSec;
   }
-  // A 16th-note groove has equal hits at four places in every beat; the strongest is not always the beat. Where several
-  // places are about as strong, the chord changes decide (they happen on bar lines).
+  // a 16th-note groove has equal hits four times a beat: where several are about as strong, the chord changes decide
   const nov = (t) => (novAt(H, t - 0.03) + novAt(H, t) + novAt(H, t + 0.03)) / 3;
   const barTable = (bs) => { const v = [0, 0, 0, 0], c = [0, 0, 0, 0]; bs.forEach((t, i) => { if (t > 1 && t < end - 1) { v[i % 4] += nov(t); c[i % 4]++; } }); return v.map((x, j) => (c[j] ? x / c[j] : 0)); };
   let shifted = 0;
@@ -595,11 +549,9 @@ export function analyze({ L, R, rate }, opts = {}) {
   const bm = meanOf(bassAt), em = meanOf(beatE);
   const phase = [0, 0, 0, 0];
   beats.forEach((_, i) => { phase[i % 4] += bassAt[i] / bm + 0.5 * Math.max(0, (beatE[i] - (beatE[i - 1] ?? beatE[i])) / em); });
-  // the bar line: where the chords change, confirmed by the drums' own accent; a track whose harmony does not move
-  // (a drone, a loop) falls back to the accent alone
+  // the bar line: where the chords change, confirmed by the accent; static harmony falls back to the accent alone
   const hs = barTable(beats), hm = meanOf(hs), am = meanOf(phase), hn = hs.map((v) => v / (hm || 1)), an = phase.map((v) => v / am);
-  // clear when one phase's chord change stands out from the next best (a snare on 2 and 4 smears the chroma on two phases, so two
-  // phases high is the drums, not the chords) and from the track's usual amount of change
+  // clear when one phase stands out from the next best (two high phases = snare smear) and from the track's usual change
   const hsSorted = [...hs].sort((a, b) => b - a), chordsClear = hm > 0 && hsSorted[0] >= 1.4 * hsSorted[1] && hsSorted[0] >= 1.5 * H.mean;
   const total = hn.map((v, j) => (chordsClear ? 2 * v : 0) + an[j]);
   let ph = 0;
@@ -649,6 +601,3 @@ export function analyze({ L, R, rate }, opts = {}) {
 }
 
 export const analyzeFile = (file, opts) => analyze(decode(file), opts);
-
-// for the regression scripts and tests that look inside (not part of the API)
-export const _internals = { chordPeriods, periodFit, harmony, novAt, features, envelope, fitSteady, fineEnv, FINE_HOP, FLUX_LEAD };
