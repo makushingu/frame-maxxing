@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'no
 import { basename, join } from 'node:path';
 import { ebur128 } from './audio.js';
 import { FmError, run } from './project.js';
+import { sync, syncReport } from './sync.js';
 
 const W = 96, H = 54;
 
@@ -41,8 +42,8 @@ const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.lengt
 
 const LUM = Array.from({ length: 256 }, (_, v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 
-// scenes: the film's "scene:" labels and their times (renderScenes), to hold the cuts to the plan.
-export function qa(file, { loop = false, lufs = -14, scenes = null } = {}) {
+// scenes: the film's "scene:" labels and their times (renderScenes), to hold the cuts to the plan; audioPlan: soundPlan().
+export function qa(file, { loop = false, lufs = -14, scenes = null, audioPlan = null } = {}) {
   if (!existsSync(file)) throw new FmError(`no such file ${file}`);
   const info = probe(file), f = frames(file), fps = info.fps;
   if (!(info.duration > 0)) info.duration = f.length / fps;
@@ -127,6 +128,7 @@ export function qa(file, { loop = false, lufs = -14, scenes = null } = {}) {
     pops, cuts, dead,
     motion: { perSecond: perSec, mean: +mean.toFixed(2), contrast: +(sd / (mean + 1e-6)).toFixed(2) },
     opening, flatFilm, firstFrame, black: m.black, flashes: { perSecond: most >> 1, at: worst }, plan, sound,
+    sync: sound?.lufs != null ? sync(file, { fps, ...audioPlan }) : null,
     loop: { firstLastDiff: loopGap, step: +step.toFixed(2), speed, duplicate, seamless: !duplicate && loopGap <= Math.max(1.5, 2 * step) && speed >= 0.5 && speed <= 2, checked: loop },
   };
 }
@@ -152,6 +154,7 @@ export function report(r) {
     const loud = Math.abs(r.sound.lufs - r.sound.target) > 1, hot = r.sound.peak > -1;
     lines.push(`${loud || hot ? '✗' : '✓'} loudness ${r.sound.lufs} LUFS (target ${r.sound.target} ±1), true peak ${r.sound.peak} dBTP (max -1), range ${r.sound.lra} LU${loud ? ` — ${r.sound.lufs < r.sound.target ? 'raise' : 'lower'} the master by ${Math.abs(r.sound.target - r.sound.lufs).toFixed(1)} dB` : ''}${hot ? ' — peaks will clip after the platform re-encodes it: limit the master' : ''}`);
     if (r.sound.silences.length) lines.push(`· silent for ≥0.5 s: ${r.sound.silences.map((x) => `${x.from}–${x.to}s`).join(', ')} — a drop before the payoff is a tool; a hole in the track is not`);
+    if (r.sync) lines.push(...syncReport(r.sync, r.fps));
   }
   if (r.loop.checked) lines.push(r.loop.seamless ? `✓ last frame leads into the first (diff ${r.loop.firstLastDiff}, a step is ${r.loop.step}) — loops cleanly` : r.loop.duplicate ? `✗ the last frame repeats the first — the loop holds one frame twice; end one step before the start` : `✗ last frame differs from the first (diff ${r.loop.firstLastDiff}, a step is ${r.loop.step}, speed in/out ${r.loop.speed}) — it will jump as a loop`);
   return lines.join('\n');

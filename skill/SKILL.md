@@ -25,13 +25,14 @@ The bar: someone who never heard of the product watches once, sound on, and want
 | `fm beats <file>` | tempo, bars and sections of a track |
 | `fm render [dir]` | MP4 to `out/` (`--format mov\|webm\|gif`, `--fps`, `--blur`, `--transparent`) |
 | `fm qa [dir\|video]` | measure the render; `--sheet` contact sheets, `--loop` |
+| `fm study <video>` | a reference film's rhythm as `study.md`: cuts, shot lengths, energy, beat. Copy rhythm and energy, never its palette, type or layout |
 | `fm studio [dir]` | live preview for the user; comments land in the inbox |
 | `fm inbox --wait` · `fm look <id>` · `fm done <id> --note` | the comment loop |
 | `fm vars` · `fm set k=v` · `fm scan` · `fm undo` | variables, project map, history |
 
 ## Workflow
 
-Each step produces something cheap to check before the next, more expensive one. Do not skip a gate.
+Each step is cheap to check before the next, dearer one. Do not skip a gate.
 
 1. **Brief.** Read what you are given: the product (site, repo, app), the brand, the audience, where it plays. Ask at most one round of questions, only what would change the film, each with your default written in: platform and length (30 s 16:9 for X, 15 s 9:16 for Reels/Shorts/TikTok, a 6-10 s README loop), energy, music source, locked copy. If the user said "just make it", decide and log each call as `DECISION: … because …`.
    **Gate:** the idea fits one sentence, and you can say what the viewer remembers.
@@ -45,7 +46,7 @@ Each step produces something cheap to check before the next, more expensive one.
 4. **Build.** `fm new <dir>`, then write `index.html` to the contract (contract.md): variables, `data-fm-id`, scene labels, one paused timeline at `window.__timelines['<composition-id>']`. Build scene by scene; after each, `fm still <dir> --at <t>` at its settled frame and look at it.
    **Gate:** `fm check` shows 0 errors; each warning fixed or written down as a compromise.
 
-5. **Look.** Stills of frame 0, the 2-4 most different scenes, every cut (just before and after), the end card. Look at each PNG at full size and at phone size. Restage any scene that reads as a slide.
+5. **Look.** Stills of frame 0, the 2-4 most different scenes, every cut (just before and after), the end card. Look at each at full and phone size. Restage any scene that reads as a slide.
    **Gate:** frame 0 is a finished picture; no two scenes look alike; all text readable.
 
 6. **Sound.** Write the score (music.md) or attach the track (`fm sound --music <file>`); declare hits with `FM.sfx(name, t)` on the same line as the motion they sit on (sound.md). Run `fm sound` and read its report: marks fitted, tempo bends under 8 %, energy rising to the peak, soundprint not a repeat.
@@ -90,7 +91,7 @@ When the user wants to review, start `fm studio <dir>` (it prints the URL) and r
 4. `fm done <id> <dir> --note "one line on what changed"`.
 5. Back to 1. A reopened comment returns with its thread; the newest user line is what to fix. `fm undo` steps back a save.
 
-Re-run `fm check` after a batch of edits, and `fm render` + `fm qa` before saying the new version is ready.
+After a batch of edits: `fm check`; before calling it ready: `fm render` + `fm qa`.
 
 ## Read on demand
 

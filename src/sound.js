@@ -536,6 +536,7 @@ export async function sound(project, opts = {}, log = () => {}) {
     if (composed.stretches.length) lines.push(`tempo    ${composed.stretches.map((x) => `${x.from}→${x.to} ${x.qpm.toFixed(1)} bpm (${x.bend >= 0 ? '+' : ''}${(x.bend * 100).toFixed(1)}%)`).join(' · ')}${composed.stretches.some((x) => Math.abs(x.bend) > 0.08) ? ' — a stretch bent more than 8 %: add or remove bars there instead' : ''}`);
     for (const w of (composed.warnings || []).slice(0, 6)) lines.push(`warning  score: ${w}`);
     if ((composed.warnings || []).length > 6) lines.push(`warning  score: … and ${composed.warnings.length - 6} more bars that do not add up`);
+    for (const w of composed.tells || []) lines.push(`warning  sounds machine-made: ${w}`);
     if (composed.end > p.duration + 0.3) lines.push(`warning  the score runs to ${composed.end.toFixed(2)}s, past the film's end (${p.duration.toFixed(2)}s); it is faded out`);
   }
   if (musicOn && !trackInfo && !composed) {
@@ -558,6 +559,6 @@ export async function sound(project, opts = {}, log = () => {}) {
   if (voiceTag) lines.push(`voice    music ducked −10 dB and carved around 2 kHz under ${words.length} words; bed ${musicTarget.toFixed(1)} LUFS${voiceLufs != null ? ` (voice ${voiceLufs.toFixed(1)})` : ''}`);
   lines.push(`took     ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   mkdirSync(project.om, { recursive: true });
-  writeFileSync(memo, JSON.stringify({ key, wav: stamp(wav), duration: p.duration, report: lines.join('\n') }));
+  writeFileSync(memo, JSON.stringify({ key, wav: stamp(wav), duration: p.duration, hits: hits.map((h) => r3(h.at)), report: lines.join('\n') }));
   return lines.join('\n');
 }

@@ -4,17 +4,17 @@ Read when the film needs a score: choosing its world, writing ABC, fitting it to
 
 ## Pick the source
 
-1. **A track the user gives** (or one they licensed or generated): `fm sound --music <file> [--start sec]`. It is copied to `assets/music/`, declared as `FM.music({ src })`, its beats read; `FM.beat(n)`, `FM.downbeat(n)`, `FM.drop(i)`, `FM.section(i)` then return its real times, and it is re-cut to the film by bars (`--arrange off` keeps it as is, `--stretch bpm` time-stretches). Put scene cuts on its beats: `fm check` warns `cut-off-beat` beyond 80 ms.
+1. **A track the user gives** (licensed or generated): `fm sound --music <file> [--start sec]` copies it to `assets/music/`, declares `FM.music({ src })` and reads its beats; `FM.beat(n)`, `FM.downbeat(n)`, `FM.drop(i)`, `FM.section(i)` return its real times, and it is re-cut to the film by bars (`--arrange off` keeps it, `--stretch bpm` time-stretches). Cut on its beats: `fm check` warns `cut-off-beat` beyond 80 ms.
 2. **A score you write** (the default): ABC in `<script type="text/vnd.abc" id="fm-score">`. You compose melody, harmony, groove and structure; `fm sound` performs it on synthesized or sampled instruments and fits it to the picture.
 3. **The built-in generator** (fallback only): `FM.music({ product | style, drop, ending, motif })`, options in `fm sound --list`. It sounds generic; say so at delivery.
 
-`fm samples build` installs a ~55 MB real-instrument pack once (piano, string sections, harp, mallets, horns, guitar, erhu, drum kits). Without it the same names play synth voices.
+`fm samples build` installs a ~55 MB real-instrument pack once; without it the same names play synth voices.
 
 ## Choose the world before the notes
 
-- **You choose.** Read the product (who uses it, where, at what pace, where it comes from) and pick world, tempo and band from that. Write it in the plan: `world · bpm · key · band · one reference`. A style or track the user names wins.
+- **You choose** from the product (who uses it, where, at what pace). Plan line: `world · bpm · key · band · one reference`. A style or track the user names wins.
 - **Tempo comes from the cut**, not a default 120. Make the length a whole number of bars when you can.
-- **No borrowed bands.** Not the example scores' band (they teach form), not the last film's. `fm sound` prints the score's soundprint and warns when it repeats an example or a recent film on this machine: then change the world, not one instrument.
+- **No borrowed bands**, not the examples' (they teach form), not the last film's. `fm sound` warns when the soundprint repeats one: change the world, not one instrument.
 
 | Personality | Worlds that fit | Avoid |
 |---|---|---|
@@ -28,7 +28,7 @@ Read when the film needs a score: choosing its world, writing ABC, fitting it to
 | retro | synthwave · chiptune · funk | |
 | Chinese heritage | guofeng electronic | |
 
-A product usually sits in two rows; the world that fits both is the pick. Three worlds are below; thirteen more are two-bar grooves in `worlds/*.abc` (first line: feel and tempo). They are grooves, not finished music: keep the feel, write your own melody, harmony and form.
+A product sits in two rows; pick the world that fits both. Three worlds are below; thirteen more two-bar grooves in `worlds/*.abc` (first line: feel, tempo): keep the feel, write your own melody, harmony and form.
 
 ## ABC as fm reads it
 
@@ -45,11 +45,11 @@ A product usually sits in two rows; the world that fits both is the pick. Three 
 
 ## Fit the score to the film
 
-- Plan sections from the scene timings: one `!mark:<scene>!` at the first note of each section that matters. Not every cut needs one; let small cuts flow over the music.
-- `fm sound` scales tempo between marks so each lands within a millisecond and prints the bend per stretch. Over ~8 % means the phrase has the wrong length: add or cut a bar (a 3/4 bar is fine), do not push the tempo.
+- One `!mark:<scene>!` at the first note of each section that matters; small cuts flow over the music.
+- `fm sound` bends the tempo between marks so each lands within a millisecond. A bend over ~8 % means the phrase has the wrong length: add or cut a bar (a 3/4 bar is fine).
 - Better still, build the picture on the grid: `tl.addLabel('scene:hero', FM.beat(32))` with `FM.music({ bpm })` matching `Q:`.
 - Form that works: hook hot from bar 1 · a lighter verse · a build (filter, snare density) · one empty beat or bar before the peak · the full band on the reveal (`!hit!`, often a step up in key) · an ending that rings, buttons on one hit, or stops dead. End on the motif: a 3-4 note figure stated early and returned as the sonic logo.
-- The energy report (`energy … dB RMS`) should rise in steps, dip at the stop and peak at the drop. Flat (all within 3 dB) means no contour: thin the verse, add the stop.
+- The energy report (`energy … dB RMS`) should rise in steps, dip at the stop, peak at the drop. All within 3 dB is no arc: thin the verse, add the stop.
 - Give each role its register: bass below C3, chords in the middle, melody above, hats and bells on top. One melody at a time.
 - Study `scores/signal.abc` (fast tech cue), `scores/first-light.abc` (piano to full band), `scores/four-rooms.abc` (fitted to an existing film) for form, then write your own.
 
@@ -114,6 +114,21 @@ V:SB inst=sinebass gain=0.6
 E,,8 | C,,8 |
 ```
 
+## Machine tells
+
+A score sounds generated when nothing in it was decided. `fm sound` flags the ones the notes show (`warning  sounds machine-made`, scores of 8+ bars); listen for the rest.
+
+| Tell | Fix |
+|---|---|
+| every note at one level | dynamics per phrase (`!p!` … `!f!`, hairpins), accents on strong beats |
+| a 4-bar block pasted unchanged | change every 4th bar (fill, dropped voice, new top note), more every 8th |
+| all voices enter in bar 1 | layer in: two voices, then one more every 2-4 bars |
+| four chords looping, no cadence | a V → I (or IV → I) at section ends; end on the home note (flagged) |
+| drums at one velocity, no ghosts | `!pp!` snare ghosts, accented backbeats, an open hat into the bar |
+| melody inside a fifth | climb to the peak (a step up, the octave), fall at the end |
+| a fade-out ending | land on a chord or one hit and let it ring (fading at `pp` is flagged) |
+| crowded mids | no more than ~6 notes between C3 and C5: thin chords, pads up, bass down |
+
 ## Mix
 
-`fm sound` levels the music bed to -18 LUFS, puts effects on top, normalizes the master to -14 LUFS with a -1.5 dBFS limiter, ducks the music under big hits and narration, and shelves excess low end. Use `gain=` per voice for balance inside the score, not for overall level. `fm qa` measures the delivered file (sound.md, qa.md).
+`fm sound` levels the music to -18 LUFS, puts effects on top, masters to -14 LUFS (-1.5 dBFS limiter), ducks the music under big hits and narration. Use `gain=` per voice for balance inside the score. `fm qa` measures the delivered file, its beat grid and sync included (qa.md).

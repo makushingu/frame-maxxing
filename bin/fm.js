@@ -29,7 +29,8 @@ const HELP = `framemaxxing ${VERSION} — films made by your coding agent, edite
   fm beats <file|dir> [--plot] [--bars] tempo, bars and sections of a track
   fm samples [build]                    the real-instrument pack (~55 MB, CC0/CC-BY): status or build
   fm render [dir] [--format mp4|mov|webm|gif] [--fps n] [--blur n] [--transparent] [--silent]   export to out/
-  fm qa [dir|video] [--sheet [fps]] [--loop] [--lufs -14] [--json]   measure a render: cuts vs plan, flashes, black, loudness, silences
+  fm qa [dir|video] [--sheet [fps]] [--loop] [--lufs -14] [--json]   measure a render: cuts vs plan, flashes, black, loudness, silences, beat grid, sound offset
+  fm study <video> [-o dir] [--json]    learn a reference film's rhythm: cuts, shot lengths, energy, beat, colour moves, cut sheets
   fm doctor                             check Node, FFmpeg and Chrome
 
 Agent guide: skill/SKILL.md`;
@@ -223,7 +224,8 @@ async function main() {
     case 'qa': {
       // fm qa [dir|video] [--loop] [--lufs n]: checks the newest render of a project, or a given video file.
       const { qa, renderScenes, report, sheet, sheetReport } = await import('../src/qa.js');
-      let file = pos[0] || '.', sheetDir = null, scenes = null;
+      const { soundPlan } = await import('../src/sync.js');
+      let file = pos[0] || '.', sheetDir = null, scenes = null, plan = null;
       if (!/\.(mp4|mov|webm|gif)$/i.test(file)) {
         const project = openProject(file), dir = join(project.root, 'out');
         sheetDir = join(project.om, 'sheets');
@@ -231,8 +233,9 @@ async function main() {
         if (!vids.length) throw new FmError('nothing rendered yet — run `fm render` first, or pass a video file');
         file = vids.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
         scenes = renderScenes(project.om, file);
+        plan = soundPlan(project.root, project.om, scenes);
       }
-      const r = qa(resolve(file), { loop: !!flags.loop, scenes, ...(flags.lufs != null && flags.lufs !== true ? { lufs: Number(flags.lufs) } : {}) });
+      const r = qa(resolve(file), { loop: !!flags.loop, scenes, audioPlan: plan, ...(flags.lufs != null && flags.lufs !== true ? { lufs: Number(flags.lufs) } : {}) });
       if (flags.sheet) {
         const s = sheet(resolve(file), sheetDir || join(dirname(resolve(file)), 'sheets'), { fps: Number(flags.sheet) > 0 && flags.sheet !== true ? Number(flags.sheet) : 4 });
         return out(flags.json ? { ...r, sheets: s.sheets } : `${report(r)}\n${sheetReport(s)}`);
@@ -240,6 +243,12 @@ async function main() {
       return out(flags.json ? r : report(r));
     }
 
+    case 'study': {
+      if (!pos[0]) throw new FmError('usage: fm study <video> [-o dir] [--json]');
+      const { study, studyReport } = await import('../src/study.js');
+      const r = study(pos[0], { out: flags.o || flags.out || null });
+      return out(flags.json ? r.result : studyReport(r));
+    }
     case 'sound': {
       const { sound } = await import('../src/sound.js');
       return out(await sound(flags.list ? null : openProject(pos[0] || '.'), flags, (l) => process.stderr.write(l + '\n')));

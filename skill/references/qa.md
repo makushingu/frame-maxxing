@@ -66,38 +66,37 @@ Run `fm qa <dir|video> --sheet`; add `--loop` for loops. It decodes at 96×54 gr
 | Black / frozen frames | any unplanned | Fix the gap or stall |
 | Silence | unplanned silence | Check the mix; a planned silence must be truly silent |
 | Render vs plan cuts | video cuts match `scene:` labels | Retime the label or the edit, re-render |
+| Beat grid | least-squares tempo and phase through the onsets; planned hits (`FM.sfx`, scene cuts) within 3 frames of a beat; drift: a 4 s window over a frame off | Hits on `FM.beat(n)`; drift = a bent score or wandering track: cut on its real beats |
+| Sound vs plan | cross-correlated with `assets/sound.wav`: late by over half a frame | Re-render. AAC priming (~1024 samples, 1.3 frames at 60 fps) is reported; the mp4 edit list hides it |
 
 Copy the exact lines into the report.
 
 ## 3. Looking yourself
 
-Numbers find breakage, not badness.
-
 1. **Key frames:** `fm still <dir> --at 0,<mid>,<end>` plus the frame 0.3 s after every scene start (the settled state) and the last 0.5 s. Use `fm look <comment-id>` for a studio comment.
-2. **Every scene cut:** one frame just before and just after. Check for half-built states and overlaps.
+2. **Every scene cut:** a frame just before and after; look for half-built states and overlaps.
 3. **Contact sheet:** `fm qa --sheet [fps]` (default 4 fps, 6×6 tiles). Look for identical neighbouring tiles (dead), repeated layouts (slides), a tile caught half-way.
-4. **Phone size:** view a sheet or still at about 360 px wide. If a text cannot be read there, it is too small.
-5. **Full resolution** for scale and fine type; sheets mislead about size.
+4. **Phone size** (~360 px wide) for readability; **full resolution** for scale and fine type.
 
-**Critique pass with fresh eyes.** Review the stills as a stranger, or give them to a reviewer who never saw your build notes. One line per question:
+**Critique pass with fresh eyes.** Review the stills as a stranger, or hand them to a reviewer who never saw your notes. One line each:
 
-- Does frame 0 hook, and does it work as a poster?
-- Is every text readable at phone size and long enough to read?
-- Is the product real (captures, logo file), not drawn?
-- Does each move have a purpose? Cut decoration.
-- Is there an energy contour: slow, build, peak, release? Or one speed throughout?
-- Does sound land on events: hits on reveals, silence before the payoff, loudest moment on it?
-- Does the end hold long enough to read the final frame and call to action?
-- Is brand consistent: palette, type, logo, voice?
-- Any template residue ("Acme", lorem, debug labels)?
+- Frame 0: does it hook, and work as a poster?
+- Every text readable at phone size, long enough?
+- The product real (captures, logo file), not drawn?
+- Each move with a purpose? Cut decoration.
+- An energy contour (build, stop, peak, release), or one speed?
+- Sound on events: hits on reveals, silence before the payoff?
+- The end held long enough to read the call to action?
+- Brand consistent: palette, type, logo, voice?
+- Template residue ("Acme", lorem, debug labels)?
 
 Score each scene 1-5 (hook, clarity, motion, polish). Fix anything under 4, lowest first.
 
-**Fix and re-measure.** Fix one class of problem at a time. Then re-run `fm check`, re-render, re-run `fm qa`, and re-look at the touched frames and a few outside the fix (collateral damage). Stop when numbers pass and the critique has no open item. Craft fixes: [direction.md](direction.md).
+**Fix and re-measure** one class of problem at a time: `fm check`, render, `fm qa`, then look at the touched frames and a few outside the fix. Stop when numbers pass and the critique has no open item. Craft fixes: [direction.md](direction.md).
 
 ## 4. Rule: measure, never claim unmeasured
 
-Every claim in the report cites a command output: loudness needs the LUFS line, "no pops" the `fm qa` line, "readable on a phone" the stills you viewed. Unmeasured goes under "Not checked". Never write "should be fine".
+Every claim cites a command output (the LUFS line, the `fm qa` line, the stills you viewed). Unmeasured goes under "Not checked". Never write "should be fine".
 
 ## 5. Delivery report
 
@@ -110,11 +109,10 @@ Scenes:    <n>
 
 Measured
 - fm check: <N errors, N warnings> — <remaining warnings and why accepted>
-- fm qa: <paste each line: pops, still stretches, cuts / average shot,
-          motion per second + contrast, opening, frame 0, loop>
+- fm qa: <each line: pops, stills, cuts, motion + contrast, opening, frame 0, loop>
 - Loudness: <integrated LUFS, true peak dBTP>
 - Flashes / black / frozen / silence: <result>
-- Render vs plan cuts: <result>
+- Render vs plan cuts; beat grid and sound offset: <result>
 - Looked at: <stills and sheets, with paths>; critique scores <per scene>
 
 Not checked
