@@ -1,19 +1,24 @@
 // The renderer: Chrome seeks each frame time, takes a picture and streams it into ffmpeg; the soundtrack goes under
-// the picture as it is. Any page error, missing frame or timeout fails the render: no film from a run that was not clean.
+// the picture as it is. Any page error or missing frame fails the render: no film from a run that was not clean.
 // All browsers start together, the sound encodes while the picture renders, work is dealt in small runs of frames.
+// The picture is made in ~10 s segments kept in .fm/render/<key>/ until delivery, so a killed render resumes; a browser
+// that hangs or crashes is replaced and its frames retried.
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkLoudness, encodeAudio, hasAudio } from './audio.js';
-import { openFilm } from './capture.js';
-import { cleanupOnInterrupt } from './cdp.js';
+import { ENGINE, openFilm } from './capture.js';
+import { CdpError, cleanupOnInterrupt } from './cdp.js';
 import { extractClip } from './frames.js';
-import { FmError, lastLine, readSource, readVariables, rootNumber, run } from './project.js';
+import { FmError, lastLine, readJson, readSource, readVariables, rootNumber, run } from './project.js';
 
 const PRE_ROLL = 2;
 const SHUTTER = 0.5; // 180 degrees: the shutter is open for half of each frame interval
+const SEGMENT = 10; // seconds of picture per resumable segment
+const STALL_MS = 60_000, RETRIES = 2; // watchdog: a frame that takes longer restarts its browser, twice at most
 
 // Where a media element's file is on disk (the page reports the URL it resolved, or the attribute as written).
 function localPath(src, root) {
@@ -53,7 +58,52 @@ const CONTAINERS = {
 };
 export const FORMATS = Object.keys(CONTAINERS);
 
-async function renderFrames(project, { fps, out, format = 'mp4', transparent = false, blur = 1, video = 'extract', frameFormat = 'png', workers = defaultWorkers(), shotFormat = null, paintWaits = 0, chunk = 8, preset = 'veryfast', crf = 16, software = false, onFrame = null, variables = null, allowPageErrors = false, prepare = null, verify = null, onLog = () => {}, onNote = onLog, onWarn = () => {} }) {
+// Footage: the part of each <video> the film shows, as images (extracted once, cached in .fm/cache/frames).
+// Returns [[id, table]] to hand to every browser with setFrames.
+export async function footage(project, items, { duration, frameFormat = 'png', onLog = () => {} }) {
+  const cache = join(project.om, 'cache', 'frames');
+  const queue = items.filter((m) => m.tag === 'video' && m.src), tables = [];
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+    for (let m; (m = queue.shift());) {
+      const file = localPath(m.src, project.root);
+      if (!file || !existsSync(file)) throw new FmError(`video #${m.id}: ${m.src} is not a file in the project`);
+      const span = Math.min(m.duration, Math.max(0, duration - m.start)) * m.rate;
+      tables.push([m.id, await extractClip(file, { from: m.mediaStart, to: m.mediaStart + span, cacheDir: cache, format: frameFormat, onLog })]);
+    }
+  }));
+  return tables;
+}
+export const listMedia = async (film) => (await film.media()).map((m) => ({ ...m, duration: m.duration == null ? Infinity : m.duration })); // no data-duration = open-ended
+// Times the timeline is cut at: scene starts and `cut:` labels.
+export const cutsOf = (labels) => Object.entries(labels || {}).filter(([k, v]) => /^(scene|cut):/.test(k) && v > 0).map(([, v]) => v).sort((a, b) => a - b);
+
+// The sub-frame times of frame i: n of them across a shutter centred on the frame, never opened across a cut (a frame
+// on a cut does not blend in the scene before it, nor the last frame of a scene the next one).
+export function shutterTimes(i, { fps, n = 1, duration, cuts = [] }) {
+  const t = i / fps;
+  if (n === 1) return [t];
+  let lo = 0, hi = duration;
+  for (const c of cuts) if (c <= t + 1e-6) lo = c; else { hi = Math.max(t, c - 1e-4); break; }
+  return Array.from({ length: n }, (_, k) => Math.min(hi, Math.max(lo, t + (k / n - 0.5) * SHUTTER / fps)));
+}
+
+const sha256 = (file) => new Promise((ok, fail) => { const h = createHash('sha256'); createReadStream(file).on('error', fail).on('data', (b) => h.update(b)).on('end', () => ok(h.digest('hex'))); });
+// What decides the picture: the settings, the source, the engine, and every file of the project by size and date.
+function renderKey(project, settings) {
+  const h = createHash('sha256').update(JSON.stringify(settings)).update(readFileSync(project.index)).update(readFileSync(ENGINE));
+  for (const f of readdirSync(project.root, { recursive: true }).sort()) {
+    if (/^(out|\.fm)([\\/]|$)/.test(f)) continue;
+    const st = statSync(join(project.root, f), { throwIfNoEntry: false }); // a dangling link is no file
+    if (st?.isFile()) h.update(`${f}\0${st.size}\0${st.mtimeMs}\0`);
+  }
+  return h.digest('hex').slice(0, 16);
+}
+
+class Stall extends Error {}
+// A browser that hangs or went away (not a page that reports an error): worth a fresh browser and another try.
+const lost = (e) => e instanceof Stall || (e instanceof CdpError && /timed out|browser is gone|Chrome exited|closed the (DevTools pipe|connection)/.test(e.message));
+
+async function renderFrames(project, { fps, out, format = 'mp4', transparent = false, blur = 1, video = 'extract', frameFormat = 'png', workers = defaultWorkers(), shotFormat = null, paintWaits = 0, chunk = 8, segment = SEGMENT, stallTimeout = STALL_MS, retries = RETRIES, beginFrame = true, preset = 'veryfast', crf = 16, software = false, onFrame = null, variables = null, allowPageErrors = false, prepare = null, verify = null, onLog = () => {}, onNote = onLog, onWarn = () => {} }) {
   if (!['extract', 'seek'].includes(video)) throw new FmError('--video must be extract or seek');
   if (!['jpg', 'png'].includes(frameFormat)) throw new FmError('--frames must be jpg or png');
   const box = CONTAINERS[format];
@@ -62,7 +112,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
   const shot = transparent ? 'png' : shotFormat || 'jpeg';
   const t0 = Date.now();
   const at = () => `+${((Date.now() - t0) / 1000).toFixed(1)}s`;
-  const open = (log) => openFilm(project.index, { video, variables, paintWaits, shotFormat: shot, transparent, chromeArgs: software ? ['--disable-gpu-compositing', '--use-angle=swiftshader'] : [], ...(log ? { onLog } : {}) });
+  const open = (log) => openFilm(project.index, { video, variables, paintWaits, shotFormat: shot, transparent, beginFrame, chromeArgs: software ? ['--disable-gpu-compositing', '--use-angle=swiftshader'] : [], ...(log ? { onLog } : {}) });
   const closeAll = (list) => Promise.all(list.map((f) => f.close({ fast: true })));
   // every browser starts at once; extra ones (a film too short to share) are closed again below
   const openAll = async (n) => {
@@ -79,46 +129,32 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     try { rewrote = await prepare(films[0]); } catch (e) { await closeAll(films); throw e; }
     if (rewrote) { await closeAll(films); films = await openAll(films.length); }
   }
-  const film = films[0];
-  const sig = await film.evaluate('window.__fmEngine.signature()').catch(() => null);
+  const sig = await films[0].evaluate('window.__fmEngine.signature()').catch(() => null);
   if (sig?.on) onNote(`signature on: "Made with framemaxxing" in a free corner for the last 1.2s (data-fm-signature="off" removes it)`);
   const tmp = mkdtempSync(join(tmpdir(), 'fm-render-'));
   const forgetTmp = cleanupOnInterrupt(() => rmSync(tmp, { recursive: true, force: true }));
   const picture = join(tmp, format === 'gif' ? 'picture.mp4' : `picture.${format}`);
   const stats = {};
-  let enc = null;
+  const live = new Set(), finishing = []; // encoders running; segments completing
   const stopSound = new AbortController(); // a render that fails must not leave the sound encoder running
   try {
-    const duration = film.info.duration;
+    const { info } = films[0];
+    const { duration } = info;
     const frames = Math.round(duration * fps);
-    stats.scenes = Object.fromEntries(Object.entries(film.info.labels || {}).filter(([k]) => k.startsWith('scene:')));
+    stats.scenes = Object.fromEntries(Object.entries(info.labels || {}).filter(([k]) => k.startsWith('scene:')));
     if (!(frames > 0)) throw new FmError('the composition has zero length');
-    if (film.info.width % 2 || film.info.height % 2) throw new FmError(`${film.info.width}x${film.info.height}: video needs an even width and height`);
-    const count = Math.max(1, Math.min(films.length, Math.ceil(frames / 30)));
-    if (count < films.length) { await Promise.all(films.slice(count).map((f) => f.close())); films = films.slice(0, count); }
-    onLog(`film     ${film.info.width}x${film.info.height}, ${duration}s at ${fps} fps = ${frames} frames, ${format}${transparent ? ' with alpha' : ''}, video ${video}`);
-    onLog(`workers  ${count}  ${at()}`);
+    if (info.width % 2 || info.height % 2) throw new FmError(`${info.width}x${info.height}: video needs an even width and height`);
+    onLog(`film     ${info.width}x${info.height}, ${duration}s at ${fps} fps = ${frames} frames, ${format}${transparent ? ' with alpha' : ''}, video ${video}`);
 
-    // footage and sound tracks the page declares (no data-duration = open-ended: Infinity comes back as null)
-    const items = (await film.media()).map((m) => ({ ...m, duration: m.duration == null ? Infinity : m.duration }));
-    const tracks = [];
-    const clips = items.filter((m) => m.tag === 'video' && m.src);
-    if (video === 'extract' && clips.length) {
-      const cache = join(project.om, 'cache', 'frames');
-      mkdirSync(cache, { recursive: true });
-      const queue = clips.slice();
-      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
-        for (let m; (m = queue.shift());) {
-          const file = localPath(m.src, project.root);
-          if (!file || !existsSync(file)) throw new FmError(`video #${m.id}: ${m.src} is not a file in the project`);
-          const span = Math.min(m.duration, Math.max(0, duration - m.start)) * m.rate;
-          const table = await extractClip(file, { from: m.mediaStart, to: m.mediaStart + span, cacheDir: cache, format: frameFormat, onLog });
-          await Promise.all(films.map((f) => f.setFrames(m.id, table)));
-        }
-      }));
+    // footage and sound tracks the page declares
+    const items = await listMedia(films[0]);
+    const clips = video === 'extract' ? await footage(project, items, { duration, frameFormat, onLog }) : [];
+    if (clips.length) {
+      for (const f of films) for (const [id, table] of clips) await f.setFrames(id, table);
       stats.clips = clips.length;
       onLog(`footage  ${clips.length} clip(s) ready  ${at()}`);
     }
+    const tracks = [];
     for (const m of items) {
       const file = localPath(m.src, project.root);
       if (file && (m.tag === 'audio' || (m.tag === 'video' && !m.muted && hasAudio(file)))) tracks.push({ file, start: m.start, duration: m.duration, mediaStart: m.mediaStart, rate: m.rate, volume: m.volume });
@@ -134,85 +170,146 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     }) : Promise.resolve({ mode: 'none', tracks: 0 });
     sound.catch(() => {}); // awaited below; a failure there must not surface early as an unhandled rejection
 
-    // Picture: frames into the encoder. With blur, N sub-frames per output frame are averaged by ffmpeg.
+    // Picture, in segments of ~10 s, each encoded on its own and recorded in a manifest with its SHA-256 once complete:
+    // a render that was killed resumes with the segments that are missing or damaged; they are joined without re-encoding.
+    // With blur, N sub-frames per output frame are averaged by ffmpeg.
     const N = Math.max(1, Math.round(blur) || 1);
+    const cuts = cutsOf(info.labels);
     const enc0 = box.picture({ preset, crf, fps, alpha: transparent });
     const vf = [];
     if (N > 1) vf.push(`tmix=frames=${N}`, `select=eq(mod(n\\,${N})\\,${N - 1})`, `setpts=PTS-${N - 1}`);
     vf.push(enc0.vf);
-    const args = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps * N), '-c:v', shot === 'png' ? 'png' : 'mjpeg', '-i', '-', '-vf', vf.join(','),
-      ...enc0.args, '-r', String(fps), picture];
-    enc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
-    let encErr = '';
-    enc.stderr.on('data', (b) => { encErr += b; });
-    const encoded = new Promise((ok, fail) => {
-      enc.on('error', (e) => fail(new FmError(`could not start ffmpeg: ${e.message}`)));
-      enc.on('close', (code) => (code === 0 ? ok() : fail(new FmError(`ffmpeg stopped (${code}): ${lastLine(encErr)}`))));
-    });
-    encoded.catch(() => {}); // a render that stops early kills ffmpeg; that must not surface as an unhandled rejection
-    enc.stdin.on('error', () => {}); // the close handler above reports why
+    const encArgs = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps * N), '-c:v', shot === 'png' ? 'png' : 'mjpeg', '-i', '-', '-vf', vf.join(','), ...enc0.args, '-r', String(fps)];
+    const segLen = Math.max(1, Math.round(segment * fps / chunk)) * chunk; // whole runs of frames
+    const ext = format === 'gif' ? 'mp4' : format;
+    const settings = { v: 1, fps, format, transparent, N, video, frameFormat, shot, preset, crf, variables, frames, segLen, cuts, width: info.width, height: info.height };
+    const key = renderKey(project, settings), store = join(project.om, 'render', key), manifestFile = join(store, 'manifest.json');
+    mkdirSync(store, { recursive: true });
+    for (const d of readdirSync(join(store, '..'))) { // segments of other sources, untouched for a day, will not be resumed
+      const p = join(store, '..', d);
+      if (d !== key && Date.now() - statSync(p).mtimeMs > 86_400_000) rmSync(p, { recursive: true, force: true });
+    }
+    let manifest = null;
+    try { manifest = readJson(manifestFile); } catch { /* a first run */ }
+    if (manifest?.key !== key) manifest = { key, settings, segments: {} };
+    const segs = Array.from({ length: Math.ceil(frames / segLen) }, (_, s) => ({ file: `seg-${String(s).padStart(4, '0')}.${ext}`, from: s * segLen, to: Math.min(frames, (s + 1) * segLen) }));
+    const kept = await Promise.all(segs.map(async (s) => { const m = manifest.segments[s.file]; return !!m && m.from === s.from && m.to === s.to && existsSync(join(store, s.file)) && (await sha256(join(store, s.file))) === m.sha256; }));
+    const todo = segs.filter((s, i) => !kept[i]);
+    if (todo.length < segs.length) onNote(`resume   ${segs.length - todo.length} of ${segs.length} segments already rendered (${store})`);
+    let saving = Promise.resolve();
+    const record = (s) => { saving = saving.then(async () => { manifest.segments[s.file] = { from: s.from, to: s.to, sha256: await sha256(join(store, s.file)) }; writeFileSync(manifestFile + '.tmp', JSON.stringify(manifest, null, 1)); renameSync(manifestFile + '.tmp', manifestFile); }); return saving; };
 
-    const alive = () => { if (enc.exitCode != null) throw new FmError(`ffmpeg stopped early: ${lastLine(encErr)}`); };
+    // Runs of `chunk` frames of the segments to render, dealt round-robin: a heavy scene is spread over all browsers, and
+    // each browser always gets the same runs, so a render repeats exactly (Chrome's painting remembers what it painted
+    // before). The encoders get the frames in order. A browser that skipped frames first replays the timelines through
+    // them without painting.
+    const runs = todo.flatMap((s) => Array.from({ length: Math.ceil((s.to - s.from) / chunk) }, (_, k) => s.from + k * chunk));
+    const needed = todo.reduce((n, s) => n + s.to - s.from, 0);
+    const count = Math.max(1, Math.min(films.length, Math.ceil(needed / 30)));
+    if (count < films.length) { await closeAll(films.slice(count)); films = films.slice(0, count); }
+    onLog(`workers  ${count}  ${at()}`);
+    const timesFor = (i) => shutterTimes(i, { fps, n: N, duration, cuts });
+    const ready = new Map(); // frame -> its image(s), waiting for its turn
+    let wrote = 0, pumping = false, failed = null, wake = () => {}, enc = null, restarts = 0;
+    const ahead = count * chunk * 2; // how far past the encoder a browser may run
+    const startSegment = (s) => {
+      const p = spawn('ffmpeg', [...encArgs, join(store, s.file)], { stdio: ['pipe', 'ignore', 'pipe'] });
+      let err = '';
+      p.stderr.on('data', (b) => { err += b; });
+      const done = new Promise((ok, fail) => {
+        p.on('error', (e) => fail(new FmError(`could not start ffmpeg: ${e.message}`)));
+        p.on('close', (code) => { live.delete(p); if (code === 0) ok(); else fail(new FmError(`ffmpeg stopped (${code}): ${lastLine(err)}`)); });
+      });
+      const finished = done.then(() => record(s));
+      finished.catch(() => {}); // a render that stops early kills ffmpeg; that must not surface as an unhandled rejection
+      p.stdin.on('error', () => {}); // the close handler above reports why
+      live.add(p);
+      return { p, s, err: () => err, finished };
+    };
     const write = async (buf) => {
+      const { p, err } = enc;
+      const alive = () => { if (p.exitCode != null) throw new FmError(`ffmpeg stopped early: ${lastLine(err())}`); };
       alive();
       // an encoder that dies while the pipe is full never drains: wake on its exit too (both listeners go once either fires)
-      if (!enc.stdin.write(buf)) await new Promise((ok) => { const done = () => { enc.stdin.off('drain', done); enc.off('close', done); ok(); }; enc.stdin.once('drain', done); enc.once('close', done); });
+      if (!p.stdin.write(buf)) await new Promise((ok) => { const done = () => { p.stdin.off('drain', done); p.off('close', done); ok(); }; p.stdin.once('drain', done); p.once('close', done); });
       alive();
     };
-    // Runs of `chunk` frames dealt round-robin: a heavy scene is spread over all browsers, and each browser always gets the
-    // same runs, so a render repeats exactly (Chrome's painting remembers what it painted before). The encoder gets the
-    // frames in order. A browser that skipped frames first replays the timelines through them without painting.
-    const timesFor = (i) => Array.from({ length: N }, (_, k) => (N === 1 ? i / fps : Math.min(duration, Math.max(0, i / fps + (k / N - 0.5) * SHUTTER / fps))));
-    const ready = new Map(); // frame -> its image(s), waiting for its turn
-    let writeAt = 0, pumping = false, failed = null, wake = () => {};
-    const ahead = count * chunk * 2; // how far past the encoder a browser may run
+    const frameAt = (n) => runs[Math.floor(n / chunk)] + (n % chunk); // the n-th frame to encode
     const pump = async () => {
       if (pumping) return;
       pumping = true;
       try {
-        while (ready.has(writeAt)) { const bufs = ready.get(writeAt); ready.delete(writeAt); writeAt++; wake(); for (const b of bufs) await write(b); }
+        for (let i; wrote < needed && ready.has(i = frameAt(wrote));) {
+          const bufs = ready.get(i);
+          ready.delete(i); wrote++; wake();
+          if (!enc || i >= enc.s.to) enc = startSegment(todo.find((s) => i >= s.from && i < s.to));
+          for (const b of bufs) await write(b);
+          if (i === enc.s.to - 1) { enc.p.stdin.end(); finishing.push(enc.finished); }
+        }
       } finally { pumping = false; }
     };
     let lastLog = Date.now();
     const tr = Date.now();
-    await Promise.all(films.map(async (f, wi) => {
-      let pos = -1, c = wi; // last frame this browser has been through
+    // Watchdog: a browser that hangs on a frame for stallTimeout (or crashes) is killed and replaced, and its run is
+    // retried from the frame it was on, `retries` times at most.
+    const guard = (p, what) => { let timer; return Promise.race([p, new Promise((_, fail) => { timer = setTimeout(() => fail(new Stall(`${what} took longer than ${stallTimeout / 1000} s`)), stallTimeout); })]).finally(() => clearTimeout(timer)); };
+    await Promise.all(films.map(async (_, wi) => {
+      let pos = -1; // last frame this browser has been through
       try {
-        for (;;) {
-          const start = c * chunk;
-          if (failed || start >= frames) return;
-          while (!failed && start - writeAt >= ahead) await new Promise((ok) => { wake = ok; setTimeout(ok, 100); });
-          c += count;
-          if (start > pos + 1) {
-            // catch up: the timelines through the skipped frames without painting, then PRE_ROLL painted frames so the
-            // compositor is in the state a continuous render would have (without them the chunk's first frames differ slightly)
-            const painted = Math.min(PRE_ROLL, start - pos - 1), quiet = start - pos - 1 - painted;
-            if (quiet > 0) await f.advance(Array.from({ length: quiet }, (_, j) => timesFor(pos + 1 + j)).flat());
-            for (let j = start - painted; j < start; j++) for (const t of timesFor(j)) await f.seek(t);
-          }
-          for (let i = start; i < Math.min(frames, start + chunk); i++) {
-            const bufs = [];
-            for (const t of timesFor(i)) {
-              await f.seek(t);
-              if (f.errors.length && !allowPageErrors) throw new FmError(`the page reported an error at ${t.toFixed(2)}s:\n  ${[...new Set(f.errors)].slice(0, 6).join('\n  ')}`);
-              bufs.push(await f.shot());
+        for (let k = wi; k < runs.length; k += count) {
+          const start = runs[k], end = Math.min(frames, start + chunk);
+          while (!failed && k * chunk - wrote >= ahead) await new Promise((ok) => { wake = ok; setTimeout(ok, 100); });
+          if (failed) return;
+          for (let i = start, tries = 0; i < end;) {
+            const f = films[wi];
+            try {
+              if (i > pos + 1) {
+                // catch up: the timelines through the skipped frames without painting, then PRE_ROLL painted frames so the
+                // compositor is in the state a continuous render would have (without them the run's first frames differ slightly)
+                const painted = Math.min(PRE_ROLL, i - pos - 1), quiet = i - pos - 1 - painted;
+                if (quiet > 0) await guard(f.advance(Array.from({ length: quiet }, (_, j) => timesFor(pos + 1 + j)).flat()), 'catching up');
+                for (let j = i - painted; j < i; j++) for (const t of timesFor(j)) await guard(f.seek(t), 'a seek');
+              }
+              for (; i < end; i++) {
+                const bufs = [];
+                for (const t of timesFor(i)) {
+                  await guard(f.seek(t), 'a seek');
+                  if (f.errors.length && !allowPageErrors) throw new FmError(`the page reported an error at ${t.toFixed(2)}s:\n  ${[...new Set(f.errors)].slice(0, 6).join('\n  ')}`);
+                  bufs.push(await guard(f.shot(), 'a picture'));
+                }
+                if (onFrame) onFrame(i, bufs);
+                ready.set(i, bufs);
+                pos = i;
+                await pump();
+              }
+            } catch (e) {
+              if (failed || !lost(e)) throw e;
+              const where = `frame ${i} (${(i / fps).toFixed(2)}s)`;
+              if (++tries > retries) throw new FmError(`browser ${wi + 1} failed ${tries} times at ${where}: ${e.message} — the page hangs there (an FM.ready that never settles, a huge image, a loop in a callback)`);
+              onWarn(`browser ${wi + 1} at ${where}: ${e.message} — restarted it, retrying frames ${i}-${end - 1} (${tries}/${retries})`);
+              await f.close({ fast: true }).catch(() => {});
+              films[wi] = await open(false);
+              for (const [id, table] of clips) await films[wi].setFrames(id, table);
+              restarts++; pos = -1;
             }
-            if (onFrame) onFrame(i, bufs);
-            ready.set(i, bufs);
-            pos = i;
-            await pump();
           }
-          if (Date.now() - lastLog > 2000) { onLog(`frame    ${writeAt}/${frames}  ${(writeAt / ((Date.now() - tr) / 1000)).toFixed(1)} fps`); lastLog = Date.now(); }
+          if (Date.now() - lastLog > 2000) { onLog(`frame    ${wrote}/${needed}  ${(wrote / ((Date.now() - tr) / 1000)).toFixed(1)} fps`); lastLog = Date.now(); }
         }
       } catch (e) { failed = failed || e; wake(); throw e; }
     }));
     await pump();
-    enc.stdin.end();
-    await encoded;
+    await Promise.all(finishing);
+    await saving;
     stats.renderSeconds = (Date.now() - tr) / 1000;
+    stats.renderedFrames = needed;
+    if (restarts) stats.restarts = restarts;
     onLog(`encoded  ${at()}`);
+    // the segments, joined as they are
+    const list = join(tmp, 'segments.txt');
+    writeFileSync(list, segs.map((s) => `file '${join(store, s.file).replace(/'/g, "'\\''")}'`).join('\n'));
+    run('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', ...(ext === 'webm' ? [] : ['-movflags', '+faststart']), picture], 'could not join the segments');
 
-    const es = await film.stats();
+    const es = await films[0].stats();
     Object.assign(stats, { engine: es, workers: count });
     const stalls = films.reduce((n, f) => n + f.stalls, 0);
     if (stalls) onWarn(`${stalls} screenshot(s) had to be asked for again (the machine is very busy); the frames are complete`);
@@ -237,12 +334,15 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     if (verify) verify(final); // a file that fails its check never reaches out/
     mkdirSync(join(out, '..'), { recursive: true });
     copyFileSync(final, out); // a .part path: render() renames it once complete
+    rmSync(store, { recursive: true, force: true }); // delivered: nothing left to resume
     stats.totalSeconds = (Date.now() - t0) / 1000;
     stats.frames = frames;
     return { out, stats, frames };
   } catch (e) {
-    try { enc?.kill('SIGKILL'); } catch { /* gone */ }
+    // the segment being written is dropped; those already complete are finished and recorded for the next run
+    for (const p of live) if (!p.stdin.writableEnded) try { p.kill('SIGKILL'); } catch { /* gone */ }
     stopSound.abort();
+    await Promise.allSettled(finishing);
     throw e;
   } finally {
     if (process.env.FM_CPU) { // measuring: CPU seconds of every browser process group and the encoder
@@ -315,7 +415,7 @@ export async function render(project, { format, fps, out, transparent = false, b
     process.off('exit', unfinished);
   }
   const { token } = readSource(project); // what was rendered: the source after the sound refresh
-  onLog(`done     ${r.frames} frames in ${r.stats.renderSeconds.toFixed(1)}s (${(r.frames / r.stats.renderSeconds).toFixed(1)} fps), total ${r.stats.totalSeconds.toFixed(1)}s, workers ${r.stats.workers}, sound ${r.stats.audio}${r.stats.loudness?.lufs != null ? `, ${r.stats.loudness.lufs} LUFS` : ''}`);
+  onLog(`done     ${r.stats.renderedFrames} of ${r.frames} frames rendered in ${r.stats.renderSeconds.toFixed(1)}s (${(r.stats.renderedFrames / r.stats.renderSeconds).toFixed(1)} fps), total ${r.stats.totalSeconds.toFixed(1)}s, workers ${r.stats.workers}, sound ${r.stats.audio}${r.stats.loudness?.lufs != null ? `, ${r.stats.loudness.lufs} LUFS` : ''}`);
   mkdirSync(project.om, { recursive: true });
   writeFileSync(join(project.om, 'renders.jsonl'), JSON.stringify({ at: new Date().toISOString(), out: target, token, fps, format, video, workers: r.stats.workers, seconds: r.stats.totalSeconds, scenes: r.stats.scenes, ...(blur > 1 ? { blur } : {}), ...(transparent ? { transparent: true } : {}) }) + '\n', { flag: 'a' });
   return target;
