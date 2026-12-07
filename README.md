@@ -71,6 +71,8 @@ The agent reads one file, `skill/SKILL.md` (~1,500 words), and loads a reference
 | `fm qa [dir\|video]` | measure the render: pops, dead time, cuts vs plan, motion curve, flashes, black/frozen frames, loudness and true peak, beat grid, sound offset; `--sheet` contact sheets |
 | `fm doctor` | check the setup |
 
+After each finished `fm render`, the command in `FM_ON_RENDER` (if set) runs with `FM_FILE`, `FM_PROJECT`, `FM_DURATION` and `FM_SUMMARY` in its environment: a notification, an upload.
+
 ## How the agent loop works
 
 ```mermaid
