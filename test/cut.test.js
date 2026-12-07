@@ -4,7 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { complement, cut, edl, fillerRanges, framing, parseRanges, PRESETS, probe, readWords, remap, timemap, tidy } from '../src/cut.js';
+import { readWords } from '../src/captions.js';
+import { complement, cut, edl, fillerRanges, framing, parseRanges, PRESETS, remap, timemap, tidy } from '../src/cut.js';
+import { probe } from '../src/media.js';
 import { HAS_FFMPEG } from './fixture-film.js';
 
 const skip = !HAS_FFMPEG && 'no ffmpeg';
@@ -42,13 +44,10 @@ test('cut: the timemap maps old time to new, snaps removed time to the join, and
   assert.match(e, /^002 .* 00:00:03:00 00:00:05:00 00:00:02:00 00:00:04:00$/m);
 });
 
-test('cut: word timings in every shape; fillers (and phrases) dropped with the pause after them', () => {
-  const p = (name, j) => { const f = join(dir, name); writeFileSync(f, JSON.stringify(j)); return f; };
-  const plain = readWords(p('w1.json', [{ w: 'So', s: 0, e: 0.3 }, { w: 'um,', s: 0.5, e: 0.8 }, { w: 'you', s: 1.2, e: 1.4 }, { w: 'know', s: 1.4, e: 1.6 }, { w: 'it', s: 1.7, e: 1.9 }]));
-  assert.equal(readWords(p('w2.json', { words: [{ word: ' Hi', start: 0, end: 0.2 }] }))[0].w, 'Hi');
-  assert.equal(readWords(p('w3.json', { segments: [{ words: [{ word: 'a', start: 1, end: 2 }] }] }))[0].s, 1);
-  assert.deepEqual(readWords(p('w4.json', { transcription: [{ text: ' Euh', offsets: { from: 500, to: 900 } }] })), [{ w: 'Euh', s: 0.5, e: 0.9 }]);
-  assert.throws(() => readWords(p('w5.json', { segments: [{ text: 'no words' }] })), /no word timings/);
+test('cut: fillers (and phrases) dropped with the pause after them; whisper.cpp one-word entries read as words', () => {
+  const plain = readWords([{ w: 'So', s: 0, e: 0.3 }, { w: 'um,', s: 0.5, e: 0.8 }, { w: 'you', s: 1.2, e: 1.4 }, { w: 'know', s: 1.4, e: 1.6 }, { w: 'it', s: 1.7, e: 1.9 }]);
+  assert.deepEqual(readWords({ transcription: [{ text: ' Euh', offsets: { from: 500, to: 900 } }] }), [{ word: 'Euh', start: 0.5, end: 0.9 }]);
+  assert.throws(() => readWords({ segments: [{ text: 'no words' }] }), /no word timings/);
   const { ranges, found } = fillerRanges(plain, 'um,you know', 0.05);
   assert.deepEqual(found, ['um,', 'you know']);
   assert.deepEqual(ranges, [[0.5, 1.15], [1.2, 1.65]]);

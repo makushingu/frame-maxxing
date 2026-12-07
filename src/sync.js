@@ -3,24 +3,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analyze } from './beats.js';
-import { run } from './project.js';
+import { levels, median, pcm } from './media.js';
 
 const RATE = 48000, HOP = 0.005;
-const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
-
-// Mono PCM of a file's first audio stream (pre: input options, e.g. -ignore_editlist 1; secs: only the start).
-export function pcm(file, { pre = [], secs = 0 } = {}) {
-  const r = run('ffmpeg', ['-v', 'error', ...pre, '-i', file, ...(secs ? ['-t', String(secs)] : []), '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], `could not decode the sound of ${file}`, { encoding: 'buffer' });
-  const n = r.stdout.length >> 2;
-  return new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + n * 4));
-}
 
 // Onsets: 5 ms blocks of log energy; a block that rises ≥ 4 dB over the two before it, is the biggest rise within
 // 40 ms and is not in the noise floor (45 dB under the loudest block) starts a hit.
 export function onsets(x, rate = RATE) {
-  const h = Math.round(rate * HOP), n = Math.floor(x.length / h), e = new Float64Array(n), rise = new Float64Array(n);
+  const e = levels(x, Math.round(rate * HOP), 1e-10), n = e.length, rise = new Float64Array(n);
   let top = -Infinity;
-  for (let b = 0; b < n; b++) { let s = 0; for (let i = b * h; i < (b + 1) * h; i++) s += x[i] * x[i]; e[b] = 10 * Math.log10(s / h + 1e-10); top = Math.max(top, e[b]); }
+  for (const v of e) top = Math.max(top, v);
   for (let b = 2; b < n; b++) rise[b] = Math.max(0, e[b] - Math.max(e[b - 1], e[b - 2]));
   const out = [];
   for (let b = 2; b < n; b++) {

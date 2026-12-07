@@ -1,30 +1,21 @@
 // fm cut — editing real footage: drop silences, filler words or ranges, reframe for a platform. One ffmpeg pass;
 // next to the output an EDL and a timemap.json (old time → new time) so captions and markers can follow the cut.
-import { existsSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FmError, readJson, run, runAsync } from './project.js';
+import { readWords } from './captions.js';
+import { levels, pcm, probe } from './media.js';
+import { FmError, num, readJson, runAsync } from './project.js';
 
 export const PRESETS = readJson(join(dirname(fileURLToPath(import.meta.url)), 'cut-presets.json'));
-export const FILLERS = 'um,uh,uhm,umm,erm,er,hmm,mm,euh,heu,bah,hum';
+const FILLERS = 'um,uh,uhm,umm,erm,er,hmm,mm,euh,heu,bah,hum';
 const XF = 0.005; // half of the ~10 ms audio crossfade at each join
 const MIN_SEG = 0.04; // shorter kept pieces are dropped (no 1-frame flashes)
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
-export function probe(file) {
-  if (!existsSync(file)) throw new FmError(`no such file ${file}`);
-  const r = run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height,r_frame_rate:format=duration', '-of', 'json', file]);
-  if (r.error?.code === 'ENOENT') throw new FmError('ffprobe not found — install FFmpeg (see `fm doctor`)');
-  if (r.status !== 0) throw new FmError(`cannot read ${file}: ${(r.stderr || '').trim().split('\n').pop()}`);
-  const j = JSON.parse(r.stdout), v = j.streams.find((s) => s.codec_type === 'video');
-  if (!v) throw new FmError(`${file} has no video stream`);
-  const [n, d] = String(v.r_frame_rate).split('/').map(Number);
-  return { file, width: v.width, height: v.height, fps: n && d ? n / d : 30, duration: Number(j.format.duration) || 0, audio: j.streams.some((s) => s.codec_type === 'audio') };
-}
-
 // --- time ranges ([[from, to]] in seconds, sorted, disjoint) ---
 
-export const parseTime = (s) => String(s).trim().split(':').reduce((a, x) => a * 60 + Number(x), 0);
+const parseTime = (s) => String(s).trim().split(':').reduce((a, x) => a * 60 + Number(x), 0);
 
 export function parseRanges(text, duration) {
   return String(text).split(',').filter((x) => x.trim()).map((part) => {
@@ -62,14 +53,7 @@ const snap = (ranges, fps) => ranges.map(([a, b]) => [Math.round(a * fps) / fps,
 // Speech = 10 ms windows whose RMS (mono PCM decoded by ffmpeg) is above `db` dBFS. Silences shorter than `min` stay,
 // each speech run gets `pad` seconds on both sides. Returns the keep-list and the noise floor (10th percentile).
 export function speech(file, { min = 0.4, pad = 0.08, db = -35, duration }) {
-  const rate = 16000, win = 160;
-  const r = run('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], `ffmpeg could not decode the sound of ${file}`, { encoding: 'buffer' });
-  const pcm = r.stdout, n = Math.floor(pcm.length / 2 / win), level = new Float32Array(n);
-  for (let w = 0; w < n; w++) {
-    let s = 0;
-    for (let i = 0, o = w * win * 2; i < win; i++, o += 2) { const v = pcm.readInt16LE(o) / 32768; s += v * v; }
-    level[w] = 10 * Math.log10(s / win + 1e-12);
-  }
+  const rate = 16000, win = 160, level = levels(pcm(file, { rate }), win), n = level.length;
   const runs = [];
   for (let w = 0, start = -1; w <= n; w++) {
     const loud = w < n && level[w] > db;
@@ -81,32 +65,18 @@ export function speech(file, { min = 0.4, pad = 0.08, db = -35, duration }) {
   return { keep, floor };
 }
 
-// Word timings as people have them: [{w,s,e}], {words:[{word,start,end}]}, Whisper {segments:[{words}]},
-// whisper.cpp {transcription:[{text, offsets:{from,to} ms}]} (one word per entry with `-ml 1`).
-export function readWords(file) {
-  const j = readJson(file);
-  const list = Array.isArray(j) ? j : j.words || j.segments?.flatMap((s) => s.words || []) || j.transcription || [];
-  const words = list.map((x) => ({
-    w: String(x.w ?? x.word ?? x.text ?? '').trim(),
-    s: Number(x.s ?? x.start ?? (x.offsets && x.offsets.from / 1000)),
-    e: Number(x.e ?? x.end ?? (x.offsets && x.offsets.to / 1000)),
-  })).filter((x) => x.w && Number.isFinite(x.s) && Number.isFinite(x.e) && x.e >= x.s);
-  if (!words.length) throw new FmError(`${file} holds no word timings — expected [{w,s,e}], {words:[{word,start,end}]} or a whisper JSON`);
-  return words.sort((a, b) => a.s - b.s);
-}
-
 const norm = (w) => w.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}' ]+/gu, '').trim();
 
 // Ranges to drop: every match of a phrase from `drop`, plus the pause after it up to `pad` before the next word.
 export function fillerRanges(words, drop = FILLERS, pad = 0.05) {
   const phrases = String(drop).split(',').map((p) => norm(p).split(/\s+/).filter(Boolean)).filter((p) => p.length);
-  const ws = words.map((x) => norm(x.w)), out = [], found = [];
+  const ws = words.map((x) => norm(x.word)), out = [], found = [];
   for (let i = 0; i < ws.length; i++) {
     const p = phrases.find((ph) => ph.every((t, k) => ws[i + k] === t));
     if (!p) continue;
     const last = words[i + p.length - 1], next = words[i + p.length];
-    out.push([words[i].s, Math.max(last.e, next ? next.s - pad : last.e)]);
-    found.push(words.slice(i, i + p.length).map((x) => x.w).join(' '));
+    out.push([words[i].start, Math.max(last.end, next ? next.start - pad : last.end)]);
+    found.push(words.slice(i, i + p.length).map((x) => x.word).join(' '));
     i += p.length - 1;
   }
   return { ranges: out, found };
@@ -200,7 +170,6 @@ const USAGE = `usage: fm cut silences <video> [--min 0.4] [--pad 0.08] [--db -35
        fm cut fit <video> --aspect 9:16 [--focus x,y | --blur-bg]
   all: [-o out.mp4] [--preset ${Object.keys(PRESETS).join('|')}] [--size WxH] [--plan] [--json]`;
 
-const num = (v, d) => (v == null || v === true ? d : Number(v));
 const pair = (v, sep, what) => { const p = String(v).split(sep).map(Number); if (p.length !== 2 || !p.every((x) => x >= 0 && Number.isFinite(x))) throw new FmError(`bad ${what} "${v}"`); return p; };
 
 export async function cut(mode, file, flags = {}) {
@@ -219,7 +188,7 @@ export async function cut(mode, file, flags = {}) {
     notes.push(`noise floor ${s.floor} dBFS, threshold ${num(flags.db, -35)} dBFS`);
   } else if (mode === 'words') {
     if (!flags.words || flags.words === true) throw new FmError('fm cut words needs --words <file.json> (word timings of this video)');
-    const { ranges, found } = fillerRanges(readWords(resolve(flags.words)), flags.drop && flags.drop !== true ? flags.drop : FILLERS, num(flags.pad, 0.05));
+    const { ranges, found } = fillerRanges(readWords(readJson(resolve(flags.words))), flags.drop && flags.drop !== true ? flags.drop : FILLERS, num(flags.pad, 0.05));
     keep = complement(ranges, dur);
     notes.push(found.length ? `dropped ${found.length}: ${[...new Set(found)].map((w) => `${w} ×${found.filter((x) => x === w).length}`).join(', ')}` : 'no filler found');
   } else if (mode === 'segments') {
@@ -235,7 +204,7 @@ export async function cut(mode, file, flags = {}) {
   if (mode === 'fit' && !aspect && !size) throw new FmError('fm cut fit needs --aspect W:H (or --preset / --size)');
   const focus = flags.focus && flags.focus !== true ? pair(flags.focus, ',', 'focus (write x,y between 0 and 1)') : [0.5, 0.5];
   const frame = framing(info, { aspect, size, focus, blur: !!flags['blur-bg'] });
-  const lufs = flags.lufs != null && flags.lufs !== true ? Number(flags.lufs) : preset?.lufs ?? null;
+  const lufs = num(flags.lufs, preset?.lufs ?? null);
 
   const out = resolve(flags.o || flags.out || join(dirname(info.file), `${basename(info.file, extname(info.file))}.${mode === 'fit' ? 'fit' : 'cut'}.mp4`));
   if (out === info.file) throw new FmError('the output would overwrite the source — pass -o <other file>');

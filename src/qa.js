@@ -3,26 +3,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ebur128 } from './audio.js';
+import { diff, frames, median, probe } from './media.js';
 import { FmError, run } from './project.js';
 import { sync, syncReport } from './sync.js';
 
 const W = 96, H = 54;
-
-function probe(file) {
-  const r = run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,r_frame_rate,avg_frame_rate,width,height:format=duration', '-of', 'json', file], `cannot read ${file}`);
-  const j = JSON.parse(r.stdout), s = j.streams.find((x) => x.codec_type === 'video');
-  if (!s) throw new FmError(`${file} has no video stream`);
-  const rate = (x) => { const [n, d] = String(x).split('/').map(Number); return n && d ? n / d : 0; };
-  return { fps: rate(s.r_frame_rate) || rate(s.avg_frame_rate) || 30, width: s.width, height: s.height, duration: Number(j.format.duration), audio: j.streams.some((x) => x.codec_type === 'audio') };
-}
-
-function frames(file) {
-  const r = run('ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], `ffmpeg could not decode ${file}`, { encoding: 'buffer' });
-  const size = W * H, out = [];
-  for (let i = 0; i + size <= r.stdout.length; i += size) out.push(r.stdout.subarray(i, i + size));
-  if (!out.length) throw new FmError(`no frame could be decoded from ${file}`);
-  return out;
-}
 
 // One more pass for what ffmpeg's own filters measure: black stretches, and on the sound loudness and silences.
 function measure(file, audio) {
@@ -37,15 +22,12 @@ function measure(file, audio) {
   return { black: span(/black_start:([\d.]+) black_end:([\d.]+)/g), sound: audio ? { ...ebur128(r.stderr), silences } : null };
 }
 
-const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
-const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
 
 const LUM = Array.from({ length: 256 }, (_, v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 
 // scenes: the film's "scene:" labels and their times (renderScenes), to hold the cuts to the plan; audioPlan: soundPlan().
 export function qa(file, { loop = false, lufs = -14, scenes = null, audioPlan = null } = {}) {
-  if (!existsSync(file)) throw new FmError(`no such file ${file}`);
-  const info = probe(file), f = frames(file), fps = info.fps;
+  const info = probe(file), f = frames(file, `scale=${W}:${H},format=gray`, W * H), fps = info.fps;
   if (!(info.duration > 0)) info.duration = f.length / fps;
   const d = f.slice(1).map((x, i) => diff(x, f[i]));
   const t = (i) => +(i / fps).toFixed(2);

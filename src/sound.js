@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openFilm } from './capture.js';
-import { FmError, readJson, readSource, writeSource } from './project.js';
+import { FmError, num, readJson, readSource, writeSource } from './project.js';
 import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof, noise, osc, peakTo, reverb, rng, shape, undb } from './dsp.js';
 import { LIST_SFX, SFX, air, crush, peakAll, take } from './sfx.js';
 import { CHANNELS, REVERBS, applyChain, glue, plate } from './fx.js';
@@ -454,7 +454,6 @@ export async function sound(project, opts = {}, log = () => {}) {
   refreshRuntime(project, log);
   // --music <file> copies the track to assets/music/ and declares it in index.html; --start / --bpm alone amend it.
   let musicFlag = opts.music;
-  const num = (v) => (v == null || v === true || v === '' ? null : Number(v));
   if (musicFlag === true) throw new FmError('usage: fm sound [dir] --music <file> [--start sec] [--bpm n] [--arrange off|auto] [--stretch bpm]   (--music off silences the music)');
   const declared = readMusicDecl(html);
   if ((typeof musicFlag === 'string' && musicFlag !== 'off') || ((num(opts.start) != null || num(opts.bpm) != null || num(opts.stretch) != null || opts.arrange) && declared)) {

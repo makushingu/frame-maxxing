@@ -12,6 +12,8 @@ export class FmError extends Error {
 export const sha = (data) => createHash('sha256').update(data).digest('hex');
 
 // ffmpeg / ffprobe: `what` makes a non-zero exit an FmError carrying the tool's last line (encoding: 'buffer' for raw output)
+// A number flag: absent, bare (--x) or empty -> `d`.
+export const num = (v, d = null) => (v == null || v === true || v === '' ? d : Number(v));
 export const lastLine = (s) => String(s || '').trim().split('\n').pop();
 export function run(cmd, args, what = null, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 30, ...opts });

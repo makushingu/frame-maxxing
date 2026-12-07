@@ -4,37 +4,18 @@
 import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { analyze } from './beats.js';
-import { FmError, run } from './project.js';
-import { onsets, pcm } from './sync.js';
+import { diff, frames, median, pcm, probe } from './media.js';
+import { run } from './project.js';
+import { onsets } from './sync.js';
 
-const W = 48, H = 27, PX = W * H * 3, RATE = 48000;
+const W = 48, H = 27, RATE = 48000;
 const r2 = (x) => Math.round(x * 100) / 100;
-const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
 const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 
-function probe(file) {
-  const j = JSON.parse(run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,r_frame_rate,width,height:format=duration', '-of', 'json', file], `cannot read ${file}`).stdout);
-  const v = j.streams.find((s) => s.codec_type === 'video');
-  if (!v) throw new FmError(`${file} has no video stream`);
-  const [n, d] = String(v.r_frame_rate).split('/').map(Number);
-  return { duration: Number(j.format.duration) || 0, fps: n && d ? n / d : 30, width: v.width, height: v.height, audio: j.streams.some((s) => s.codec_type === 'audio') };
-}
-
-// Small RGB frames at `rate` per second.
-function frames(file, rate) {
-  const r = run('ffmpeg', ['-v', 'error', '-i', file, '-vf', `fps=${rate},scale=${W}:${H}:flags=area,format=rgb24`, '-f', 'rawvideo', '-'], `ffmpeg could not decode ${file}`, { encoding: 'buffer' });
-  const out = [];
-  for (let i = 0; i + PX <= r.stdout.length; i += PX) out.push(r.stdout.subarray(i, i + PX));
-  if (!out.length) throw new FmError(`no frame could be decoded from ${file}`);
-  return out;
-}
-
-const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
-
 // Hard cuts: a step far above the motion around it (median of 6 steps each side) that is neither end of a one-frame
 // flash or pop. Returns the indexes of the first frame of each new shot.
-export function findCuts(f) {
+function findCuts(f) {
   const d = f.slice(1).map((x, i) => diff(x, f[i])), cuts = [];
   for (let i = 0; i < d.length; i++) {
     const local = median(d.slice(Math.max(0, i - 6), i).concat(d.slice(i + 1, i + 7)));
@@ -114,7 +95,7 @@ export function study(input, { out = null } = {}) {
   const info = probe(file), rate = Math.min(30, Math.round(info.fps) || 30);
   const dir = resolve(out || join(dirname(file), `${basename(file).replace(/\.[^.]+$/, '')}-study`));
   mkdirSync(dir, { recursive: true });
-  const f = frames(file, rate), { d, cuts: ci } = findCuts(f);
+  const f = frames(file, `fps=${rate},scale=${W}:${H}:flags=area,format=rgb24`, W * H * 3), { d, cuts: ci } = findCuts(f);
   const duration = info.duration || f.length / rate, seconds = Math.max(1, Math.ceil(duration - 1e-6));
   const cuts = ci.map((i) => r2(i / rate)), edges = [0, ...cuts, r2(duration)];
   const shots = edges.slice(1).map((t, i) => r2(t - edges[i]));

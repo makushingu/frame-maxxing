@@ -10,7 +10,7 @@ Write `treatment.md` before any HTML:
 - **Promise**: 7 words at most, on screen by 3 s. **Accent** and its one meaning. **Sources** (section 8).
 - **Beat sheet**: scene id, start-end, what is seen, what is read, camera, exit. Ids become `scene:<id>` labels.
 
-List three structures (single journey, before/after, list that turns, question then footage answers) and pick one with a reason. A product **journey** (open, do the task, get the result) beats a row of stat cards: one stat card per film at most.
+List three structures (single journey, before/after, list that turns, question then footage answers); pick one, with a reason. A product **journey** (open, do the task, get the result) beats a row of stat cards: at most one stat card per film.
 
 Budget: open 10%, hero 12-15%, feature climb 55-60%, finale 13-16%; the lead section gets 35-40% of the runtime.
 
@@ -20,7 +20,7 @@ Budget: open 10%, hero 12-15%, feature climb 55-60%, finale 13-16%; the lead sec
 | Montage | on every beat | hype, hardware, "look how much it does" |
 | Hybrid | spine plus one or two bursts | most launch films |
 
-**Film about a code project.** Read the repo through nine questions before writing: what it is; who it is for; the one-sentence promise; the core loop (what a user does again and again); the proof (a test, a benchmark, a real output); the hero screen; the before/after; the one number that matters; the call to action. Every scene answers one of them.
+**Film about a code project.** Read the repo through nine questions first: what it is; who it is for; the one-sentence promise; the core loop (what a user does again and again); the proof (a test, a benchmark, a real output); the hero screen; the before/after; the one number that matters; the call to action. Each scene answers one.
 
 ## 2. The opening
 
@@ -33,7 +33,7 @@ Budget: open 10%, hero 12-15%, feature climb 55-60%, finale 13-16%; the lead sec
 
 Rhythm is contrast between stretches. Fast everywhere is as flat as slow everywhere.
 
-**Energy contour.** Write energy 0-10 per few seconds before building. Rise in steps; each section adds something nameable (cuts double, the camera starts travelling, a layer enters). End on the peak: the last scene is the strongest, then the end card resolves it.
+**Energy contour.** Write energy 0-10 per few seconds first. Rise in steps, each section adding something nameable (cuts double, the camera starts travelling, a layer enters). End on the peak: the last scene is strongest, then the end card resolves it.
 
 | Stretch | Events per bar | Shot or move |
 |---|---|---|

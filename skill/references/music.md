@@ -6,7 +6,7 @@ Read when the film needs a score: choosing its world, writing ABC, fitting it to
 
 1. **A track the user gives** (licensed or generated): `fm sound --music <file> [--start sec]` copies it to `assets/music/`, declares `FM.music({ src })` and reads its beats; `FM.beat(n)`, `FM.downbeat(n)`, `FM.drop(i)`, `FM.section(i)` return its real times, and it is re-cut to the film by bars (`--arrange off` keeps it, `--stretch bpm` time-stretches). Cut on its beats: `fm check` warns `cut-off-beat` beyond 80 ms.
 2. **A score you write** (the default): ABC in `<script type="text/vnd.abc" id="fm-score">`. You compose melody, harmony, groove and structure; `fm sound` performs it on synthesized or sampled instruments and fits it to the picture.
-3. **The built-in generator** (fallback only): `FM.music({ product | style, drop, ending, motif })`, options in `fm sound --list`. It sounds generic; say so at delivery.
+3. **The built-in generator** (fallback only): `FM.music({ product | style, drop, ending, motif })`, options in `fm sound --list`. Generic: say so at delivery.
 
 `fm samples build` installs a ~55 MB real-instrument pack once; without it the same names play synth voices.
 
@@ -14,7 +14,7 @@ Read when the film needs a score: choosing its world, writing ABC, fitting it to
 
 - **You choose** from the product (who uses it, where, at what pace). Plan line: `world · bpm · key · band · one reference`. A style or track the user names wins.
 - **Tempo comes from the cut**, not a default 120. Make the length a whole number of bars when you can.
-- **No borrowed bands**, not the examples' (they teach form), not the last film's. `fm sound` warns when the soundprint repeats one: change the world, not one instrument.
+- **No borrowed bands**: not the examples' (they teach form), not the last film's. `fm sound` warns when the soundprint repeats one: change the world, not one instrument.
 
 | Personality | Worlds that fit | Avoid |
 |---|---|---|
@@ -33,7 +33,7 @@ A product sits in two rows; pick the world that fits both. Three worlds are belo
 ## ABC as fm reads it
 
 - Headers: `X:` `T:` `M:` `L:` `Q:1/4=124` `K:Am`; inline `[K:]` `[M:]` `[Q:]` change key, meter, tempo mid-score. `%` starts a comment.
-- Voices: `V:ID inst=<name> [gain=0.7] [role=melody] [transpose=n]`. One voice per line of music; all voices must have the same bar count (`fm sound` warns on bars that do not add up).
+- Voices: `V:ID inst=<name> [gain=0.7] [role=melody] [transpose=n]`. One voice per line of music; all voices have the same bar count (`fm sound` warns otherwise).
 - Notes: `^` `_` `=` accidentals (held through the bar), `,` `'` octaves, lengths `2` `/2` `3/2` `/`, rests `z` `x`, chords `[CEG]`, ties `-`, triplets `(3`, repeats `|: :|`.
 - Dynamics and phrasing: `!pp!`…`!ff!`, `!crescendo(!`…`!crescendo)!`, `!diminuendo(!`…`!diminuendo)!`, `!accent!` (or `>`), `!fermata!`, `!rit(!`…`!rit)!` (slows ~30 %), `!breath!`, `!ped!` / `!ped-up!` (piano pedals itself by harmony otherwise).
 - Cues: `!mark:name!` lands on `scene:name` (or `FM.music({ marks: { name: seconds } })`); `!hit!` an impact on the reveal; `!rise(!`…`!rise)!` a riser ending where it closes.
@@ -49,7 +49,7 @@ A product sits in two rows; pick the world that fits both. Three worlds are belo
 - `fm sound` bends the tempo between marks so each lands within a millisecond. A bend over ~8 % means the phrase has the wrong length: add or cut a bar (a 3/4 bar is fine).
 - Better still, build the picture on the grid: `tl.addLabel('scene:hero', FM.beat(32))` with `FM.music({ bpm })` matching `Q:`.
 - Form that works: hook hot from bar 1 · a lighter verse · a build (filter, snare density) · one empty beat or bar before the peak · the full band on the reveal (`!hit!`, often a step up in key) · an ending that rings, buttons on one hit, or stops dead. End on the motif: a 3-4 note figure stated early and returned as the sonic logo.
-- The energy report (`energy … dB RMS`) should rise in steps, dip at the stop, peak at the drop. All within 3 dB is no arc: thin the verse, add the stop.
+- The energy report (`energy … dB RMS`) rises in steps, dips at the stop, peaks at the drop. All within 3 dB = no arc: thin the verse, add the stop.
 - Give each role its register: bass below C3, chords in the middle, melody above, hats and bells on top. One melody at a time.
 - Study `scores/signal.abc` (fast tech cue), `scores/first-light.abc` (piano to full band), `scores/four-rooms.abc` (fitted to an existing film) for form, then write your own.
 

@@ -2,8 +2,8 @@
 // to captions.json and to <script id="fm-cues"> where FM.captions draws them; each word's state is a function of time.
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { decode } from './beats.js';
-import { FmError, readJson, readSource, writeSource } from './project.js';
+import { levels, pcm } from './media.js';
+import { FmError, num, readJson, readSource, writeSource } from './project.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 export const STYLES = ['box', 'pop', 'karaoke'];
@@ -12,10 +12,9 @@ export const STYLES = ['box', 'pop', 'karaoke'];
 // Speech spans [{ start, end }] of a mono signal: RMS in 10 ms windows against a threshold set from the file's own floor
 // and peak (so a quiet take and a hot one read alike); gaps under `bridge` s are merged, blips under 60 ms dropped.
 export function speech(data, rate, { bridge = 0.12 } = {}) {
-  const w = Math.round(rate / 100), n = Math.floor(data.length / w), lv = new Float32Array(n);
+  const w = Math.round(rate / 100), lv = levels(data, w, 1e-18), n = lv.length;
   if (!n) return [];
-  for (let k = 0; k < n; k++) { let a = 0; for (let i = k * w; i < (k + 1) * w; i++) a += data[i] * data[i]; lv[k] = 10 * Math.log10(a / w + 1e-18); }
-  const sorted = Float32Array.from(lv).sort(), q = (x) => sorted[Math.min(n - 1, Math.floor(x * n))];
+  const sorted = Float64Array.from(lv).sort(), q = (x) => sorted[Math.min(n - 1, Math.floor(x * n))];
   const floor = q(0.05), peak = q(0.98), thr = Math.max(floor + 0.35 * (peak - floor), peak - 40);
   const spans = [];
   for (let k = 0; k < n; k++) {
@@ -105,7 +104,7 @@ export function readWords(j) {
   }
   const words = out.filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start).map((w) => ({ word: w.word, start: r3(w.start), end: r3(w.end) }));
   if (!words.length) throw new FmError('no word timings found — expected [{ w, s, e }], { words: [{ word, start, end }] } or whisper.cpp JSON');
-  return words;
+  return words.sort((a, b) => a.start - b.start);
 }
 
 // ---------- cues ----------
@@ -154,8 +153,6 @@ export function applyCaptions(html, data) {
   return at < 0 ? marked + '\n' + block : marked.slice(0, at) + block + marked.slice(at);
 }
 
-const num = (v) => (v == null || v === true || v === '' ? null : Number(v));
-
 export async function captionsCommand(project, flags = {}, log = () => {}) {
   const style = typeof flags.style === 'string' ? flags.style : null;
   if (flags.style != null && !STYLES.includes(style)) throw new FmError(`--style is one of ${STYLES.join(', ')}`);
@@ -171,7 +168,7 @@ export async function captionsCommand(project, flags = {}, log = () => {}) {
     how = `spread by weight over ${num(flags.dur)}s — no audio, so the timings are estimates`;
   } else if (text && (typeof flags.wav === 'string' || vj?.file)) {
     const file = typeof flags.wav === 'string' ? resolve(flags.wav) : resolve(project.root, vj.file), at = from ?? (typeof flags.wav === 'string' ? 0 : vj?.at || 0);
-    const { L, R } = decode(file, 16000), mono = L.map((v, i) => (v + R[i]) / 2), spans = speech(mono, 16000);
+    const spans = speech(pcm(file, { rate: 16000 }), 16000);
     words = align(text, spans).map((w) => ({ ...w, start: r3(w.start + at), end: r3(w.end + at) }));
     how = `aligned on ${spans.length} speech span${spans.length === 1 ? '' : 's'} of ${relative(project.root, file) || file}${at ? ` (placed at ${at}s)` : ''}`;
   } else if (old?.words?.length) {
