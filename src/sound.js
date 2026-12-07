@@ -422,7 +422,7 @@ export function mixdown(p0, { voiced = false, words = [], voiceLufs = null, musi
 }
 
 export const LIST = () => [
-  `Effects for FM.sfx(name, at, { gain, pan, dur, pitch (ratio), intensity (0..1), note }); one on its own: fm sfx "words":\n${LIST_SFX()}`,
+  `Effects for FM.sfx(name, at, { gain, pan, dur, pitch (ratio), intensity (0..1), note, kind, zz }); one on its own: fm sfx "words":\n${LIST_SFX()}`,
   `\nProducts for FM.music({ product }) — three directions each, picked by the film's seed (brand or id); variant: 0–2 or seed: n to choose or reroll:`,
   ...Object.entries(PRODUCTS).map(([k, v]) => `  ${k.padEnd(10)} ${v.about.padEnd(36)} ${v.styles.join(' · ')}`),
   `\nStyles for FM.music({ style }) (style:variant where listed):`,
