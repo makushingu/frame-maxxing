@@ -6,11 +6,10 @@
 // What it provides, from the composition contract (skill/references/contract.md):
 //   window.__timelines           registry of paused FM.timeline()s (created here if missing)
 //   FM.vars()                    the variables — defaults from <html data-composition-variables>, overridden by
-//                                window.__fmVariables, typed as declared (window.__hyperframes.getVariables(): older alias)
+//                                window.__fmVariables, typed as declared
 //   [data-var-text] [data-var-src]   bound to the variables on DOMContentLoaded and for elements added later
 //   --<id>                       every variable is a CSS custom property on the root (a colour variable "clay" is var(--clay))
-//   FM.ready(promise)            a promise the page wants awaited before the first frame (fonts, an engine's boot);
-//                                window.__hf.buildReady[key] = promise is the older form and still works
+//   FM.ready(promise)            a promise the page wants awaited before the first frame (fonts, an engine's boot)
 //   window.__fmEngine            the renderer's handle: seek(t), duration(), media(), setFrames(), …
 //   window.__fmReady / __fmBootFailed   the start-up handshake the renderer waits for
 (function () {
@@ -48,12 +47,8 @@
     }
     return v;
   }
-  // FM.vars() is the supported way to read them; window.__hyperframes.getVariables() is the name films written
-  // before the engine had its own still use, so it stays as an alias.
   window.FM = window.FM || {};
   if (!window.FM.vars) window.FM.vars = variables;
-  window.__hyperframes = window.__hyperframes || {};
-  if (!window.__hyperframes.getVariables) window.__hyperframes.getVariables = variables;
 
   function bind(root) {
     if (!root || root.nodeType !== 1) return;
@@ -79,11 +74,8 @@
 
   // ---------- ready promises ----------
   window.__timelines = window.__timelines || {};
-  window.__hf = window.__hf || {};
-  window.__hf.buildReady = window.__hf.buildReady || {};
-  let readyN = 0;
-  window.FM = window.FM || {};
-  window.FM.ready = (p) => { window.__hf.buildReady['om:' + readyN++] = Promise.resolve(p); return p; };
+  const readies = [];
+  window.FM.ready = (p) => { readies.push(Promise.resolve(p)); return p; };
 
   const timelines = () => Object.values(window.__timelines).filter((t) => t && typeof t.seek === 'function');
   const root = () => document.querySelector('[data-composition-id]');
@@ -303,8 +295,7 @@
     const start = performance.now();
     for (;;) {
       await within(document.fonts.ready, SETTLE_MS, 'loading fonts');
-      const waiting = Object.values(window.__hf.buildReady).filter(Boolean);
-      await within(Promise.all(waiting), SETTLE_MS, 'the composition\'s ready promises (window.__hf.buildReady)');
+      await within(Promise.all(readies), SETTLE_MS, 'the composition\'s ready promises (FM.ready)');
       await Promise.all([...document.images].filter((i) => !i.complete).map((i) => within(new Promise((ok) => { i.addEventListener('load', ok, { once: true }); i.addEventListener('error', ok, { once: true }); }), SETTLE_MS, `image ${i.currentSrc}`)));
       if (document.fonts.status !== 'loading') break;
       if (performance.now() - start > SETTLE_MS) throw new Error(`fonts did not finish loading within ${SETTLE_MS} ms`);
@@ -318,13 +309,17 @@
     return timelines().reduce((m, t) => Math.max(m, t.duration()), 0);
   }
 
-  async function seek(t) {
+  // the timelines and CSS animations to t (transitions are left alone)
+  function moveTo(t) {
     state.t = t;
     for (const tl of timelines()) { tl.pause(); tl.seek(t, false); }
     for (const a of document.getAnimations()) {
       if (typeof CSSTransition !== 'undefined' && a instanceof CSSTransition) continue;
       try { a.pause(); a.currentTime = t * 1000; } catch (e) { /* finished or detached */ }
     }
+  }
+  async function seek(t) {
+    moveTo(t);
     for (const el of videos()) await syncVideo(el, t);
     for (const el of document.querySelectorAll('audio')) { el.muted = true; try { el.pause(); } catch (e) { /* ignore */ } }
     updateSignature(t);
@@ -335,12 +330,7 @@
   // The preview (fm-player): the timelines jump to t at once, and footage and sound play natively, nudged back when they
   // drift. While paused, media sits on the exact frame of t. Nothing here waits — it runs on every animation frame.
   function preview(t, playing) {
-    state.t = t;
-    for (const tl of timelines()) { tl.pause(); tl.seek(t, false); }
-    for (const a of document.getAnimations()) {
-      if (typeof CSSTransition !== 'undefined' && a instanceof CSSTransition) continue;
-      try { a.pause(); a.currentTime = t * 1000; } catch (e) { /* finished or detached */ }
-    }
+    moveTo(t);
     for (const el of document.querySelectorAll('video,audio')) {
       const d = describe(el);
       const active = t >= d.start - 1e-6 && t < d.start + d.duration - 1e-6;

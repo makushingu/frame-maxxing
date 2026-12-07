@@ -15,8 +15,7 @@ test('engine: variables come typed, overrides apply, data-var-text is bound, the
     assert.equal(film.info.duration, 2);
     assert.equal(film.info.width, 320);
     assert.deepEqual(film.info.labels, { 'scene:a': 0 });
-    // the same object the compositions read through window.__hyperframes.getVariables (compat) comes back typed as declared
-    assert.deepEqual(await film.evaluate('window.__hyperframes.getVariables()'), { title: '你好', n: 7, on: true });
+    assert.deepEqual(await film.evaluate('FM.vars()'), { title: '你好', n: 7, on: true });
     assert.equal(await film.evaluate('document.getElementById("t").textContent'), '你好');
     // each variable is also a CSS custom property (var(--title)) — compositions draw their colours with it
     assert.equal(await film.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--n").trim()'), '7');
@@ -50,8 +49,8 @@ test('engine: a video without an id gets one, is hidden outside its window and s
   } finally { await film.close(); }
 });
 
-test('engine: window.__hf.buildReady and FM.ready are awaited before the first frame', { skip }, async () => {
-  const { index } = makeFilm({ video: false, sound: false, script: 'window.__hf = window.__hf || {}; window.__hf.buildReady = window.__hf.buildReady || {}; window.__hf.buildReady.x = new Promise((ok) => setTimeout(() => { window.__late = 1; ok(); }, 400)); FM.ready(new Promise((ok) => setTimeout(() => { window.__late2 = 1; ok(); }, 600)));' });
+test('engine: FM.ready promises are awaited before the first frame', { skip }, async () => {
+  const { index } = makeFilm({ video: false, sound: false, script: 'FM.ready(new Promise((ok) => setTimeout(() => { window.__late = 1; ok(); }, 400))); FM.ready(new Promise((ok) => setTimeout(() => { window.__late2 = 1; ok(); }, 600)));' });
   const film = await openFilm(index, {});
   try {
     assert.equal(await film.evaluate('window.__late'), 1);
@@ -63,7 +62,7 @@ test('engine: a composition that never becomes ready fails the start, with the r
   const { index, dir } = makeFilm({ video: false, sound: false });
   writeFileSync(join(dir, 'index.html'), '<!doctype html><div data-composition-id="film" data-width="320" data-height="180"></div><script>window.__timelines = {};</script>');
   await assert.rejects(() => openFilm(index, {}), /no timeline/);
-  const stuck = makeFilm({ video: false, sound: false, script: 'window.__hf = window.__hf || {}; window.__hf.buildReady = { a: new Promise(() => {}) };' });
+  const stuck = makeFilm({ video: false, sound: false, script: 'FM.ready(new Promise(() => {}));' });
   await assert.rejects(() => openFilm(stuck.index, { bootTimeout: 3000 }), /did not finish within|never became ready/);
 });
 
