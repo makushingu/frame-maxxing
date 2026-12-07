@@ -6,10 +6,10 @@
 // so the page can pick "the frame a player would show at media time m", also for variable-frame-rate files.
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { FmError } from './project.js';
+import { FmError, readJson } from './project.js';
 
 const sh = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 << 20 });
 
@@ -52,7 +52,7 @@ export async function extractClip(file, { from = 0, to = Infinity, cacheDir, for
   const st = statSync(file);
   const memo = join(cacheDir, `probe-${createHash('sha1').update(JSON.stringify([file, st.size, st.mtimeMs, 1])).digest('hex').slice(0, 16)}.json`);
   let info = null;
-  try { info = JSON.parse(readFileSync(memo, 'utf8')); } catch { /* not probed yet */ }
+  try { info = readJson(memo); } catch { /* not probed yet */ }
   if (!info) { info = probeVideo(file); mkdirSync(cacheDir, { recursive: true }); writeFileSync(memo, JSON.stringify(info)); }
   if (isHdr(info)) throw new FmError(`${file} is HDR (${info.transfer}); convert it to SDR first (ffmpeg -vf zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable,zscale=t=bt709:m=bt709:r=tv,format=yuv420p) or render with --video seek`);
   const last = frameAt(info.pts, Math.min(to, info.pts[info.pts.length - 1] + 1));

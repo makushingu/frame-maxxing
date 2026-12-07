@@ -5,10 +5,11 @@
 // sampler()/hit() return mono, as they always did; samplerStereo()/hitStereo() return { L, R } with the
 // recorded stereo image (a mono recording gives L === R, the same array).
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { N, RATE, env, mtof } from './dsp.js';
+import { readJson } from './project.js';
 
 export const packDir = () => process.env.FM_SAMPLES || join(homedir(), '.cache', 'framemaxxing', 'samples');
 
@@ -18,7 +19,7 @@ export function loadPack() {
   const dir = packDir(), f = join(dir, 'manifest.json');
   pack = null;
   if (process.env.FM_SAMPLES !== 'off' && existsSync(f)) {
-    try { pack = { dir, ...JSON.parse(readFileSync(f, 'utf8')) }; } catch { pack = null; }
+    try { pack = { dir, ...readJson(f) }; } catch { pack = null; }
   }
   return pack;
 }

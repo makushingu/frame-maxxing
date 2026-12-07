@@ -10,6 +10,16 @@ export class FmError extends Error {
 
 export const sha = (data) => createHash('sha256').update(data).digest('hex');
 
+// A JSON file as people write it: UTF-8 with or without a BOM, or UTF-16 LE/BE with a BOM (Windows PowerShell `>`).
+export function readJson(file) {
+  const b = readFileSync(file);
+  let text;
+  if (b[0] === 0xff && b[1] === 0xfe) text = b.subarray(2).toString('utf16le');
+  else if (b[0] === 0xfe && b[1] === 0xff) { const s = Buffer.from(b.subarray(2)); s.swap16(); text = s.toString('utf16le'); }
+  else text = b.toString('utf8').replace(/^\uFEFF/, '');
+  return JSON.parse(text);
+}
+
 export function openProject(dir = '.') {
   const root = resolve(dir);
   const index = join(root, 'index.html');

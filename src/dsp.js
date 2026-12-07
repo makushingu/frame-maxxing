@@ -83,6 +83,11 @@ export const mix = (...xs) => { const n = Math.max(...xs.map(([s, , at = 0]) => 
 export const peakTo = (x, p) => { let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); if (m > 0) for (let i = 0; i < x.length; i++) x[i] *= p / m; return x; };
 export const drive = (x, k) => { const n = Math.tanh(k); for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] * k) / n; return x; };
 export const reverse = (x) => x.slice().reverse();
+// ITU-R BS.1770 K-weighting at 48 kHz (high shelf + RLB high-pass), for loudness
+export function kweight(x) {
+  const st = (x, b, a) => { const o = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const y = b[0] * x[i] + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = y; o[i] = y; } return o; };
+  return st(st(x, [1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, 0.73248077421585]), [1, -2, 1], [1, -1.99004745483398, 0.99007225036621]);
+}
 // attack / release ramps (seconds) so a held note never clicks
 export const env = (x, att, rel) => { const a = N(att), r = Math.min(x.length, N(rel)); for (let i = 0; i < Math.min(a, x.length); i++) x[i] *= i / a; for (let i = 0; i < r; i++) x[x.length - 1 - i] *= i / r; return x; };
 

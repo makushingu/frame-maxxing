@@ -14,7 +14,7 @@ import { analyzeFile, decode } from './beats.js';
 import { RATE } from './dsp.js';
 import { arrangeTrack, measureArrangement, scaleAnalysis, stretchRatio } from './arrange.js';
 import { plate } from './fx.js';
-import { FmError, readSource, writeSource } from './project.js';
+import { FmError, readJson, readSource, writeSource } from './project.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const S = (sec) => Math.round(sec * RATE); // samples, 0 and negatives allowed (dsp.js N() is at least 1)
@@ -31,7 +31,7 @@ export const fileHash = (file) => createHash('sha256').update(readFileSync(file)
 // beats.js on `file`, remembered in `cacheDir` by the file's content and the analyzer's code.
 export function analyzeCached(file, cacheDir, { bpm = null } = {}) {
   const key = `${fileHash(file)}-${CODE}${bpm ? `-bpm${bpm}` : ''}`, cache = cacheDir && join(cacheDir, `${key}.json`);
-  if (cache && existsSync(cache)) { try { return JSON.parse(readFileSync(cache, 'utf8')); } catch { /* analyse again */ } }
+  if (cache && existsSync(cache)) { try { return readJson(cache); } catch { /* analyse again */ } }
   const analysis = analyzeFile(file, bpm ? { bpm } : undefined);
   if (cache) { mkdirSync(cacheDir, { recursive: true }); writeFileSync(cache, JSON.stringify(analysis)); }
   return analysis;
