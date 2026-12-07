@@ -167,9 +167,10 @@ async function viaWebSocket(exe, flags, timeout) {
   return conn;
 }
 
-// One page (tab) on a connection: send/evaluate scoped to its session.
-export async function newPage(conn) {
-  const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank' });
+// One page (tab) on a connection: send/evaluate scoped to its session. beginFrameControl: the page paints only when asked
+// (HeadlessExperimental.beginFrame, chrome-headless-shell started with --enable-begin-frame-control).
+export async function newPage(conn, { beginFrameControl = false } = {}) {
+  const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank', ...(beginFrameControl ? { enableBeginFrameControl: true } : {}) });
   const { sessionId } = await conn.send('Target.attachToTarget', { targetId, flatten: true });
   const page = {
     targetId, sessionId,

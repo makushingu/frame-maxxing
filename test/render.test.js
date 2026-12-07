@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -164,4 +164,84 @@ test('nextOutput: one past the highest version there is, never a gap left by del
   writeFileSync(join(root, 'out', `${basename(root)}-v4.mp4`), '');
   assert.equal(basename(nextOutput({ root }, 'mp4')), `${basename(root)}-v5.mp4`);
   assert.equal(basename(nextOutput({ root }, 'gif')), `${basename(root)}-v6.gif`);
+});
+
+test('shutterTimes: the blur shutter never opens across a cut', async () => {
+  const { shutterTimes, cutsOf } = await import('../src/render.js');
+  const cuts = cutsOf({ 'scene:a': 0, 'scene:b': 1, 'cut:flash': 1.5, other: 0.7 });
+  assert.deepEqual(cuts, [1, 1.5]);
+  const o = { fps: 30, n: 4, duration: 2, cuts };
+  assert.ok(shutterTimes(30, o).every((t) => t >= 1), 'the frame on a cut has nothing of the scene before');
+  assert.ok(shutterTimes(29, o).every((t) => t < 1), 'the last frame of a scene has nothing of the next one');
+  assert.ok(shutterTimes(15, o).some((t) => t < 0.5) && shutterTimes(15, o).some((t) => t > 0.5), 'elsewhere the shutter is centred on the frame');
+  assert.deepEqual(shutterTimes(0, o).every((t) => t >= 0), true);
+  assert.deepEqual(shutterTimes(7, { ...o, n: 1 }), [7 / 30]);
+});
+
+test('fm render --blur: a hard cut stays hard (no frame blends the two scenes)', { skip }, async () => {
+  // black before 1 s, white from 1 s, with a scene label on the cut
+  const { project } = makeFilm({ video: false, sound: false, script: 'const tl = window.__timelines.film, real = tl.seek; tl.labels["scene:b"] = 1; tl.seek = (t) => { real(t); document.getElementById("film").style.background = t >= 1 ? "#fff" : "#000"; };' });
+  const out = join(mkdtempSync(join(tmpdir(), 'fm-out-')), 'cut.mp4');
+  await render(project, { blur: 4, out });
+  // (input seeking returns the first frame at or after the time: 1.0 is frame 30, 0.95 frame 29)
+  assert.ok(luma(out, 1.0, 200, 150, 40, 20) > 245, `the frame on the cut is all new scene (${luma(out, 1.0, 200, 150, 40, 20)})`);
+  assert.ok(luma(out, 0.95, 200, 150, 40, 20) < 10, `the frame before it is all old scene (${luma(out, 0.95, 200, 150, 40, 20)})`);
+});
+
+test('fm render: a killed render resumes with the segments it had, and a damaged segment is made again', { skip }, async () => {
+  const { project } = makeFilm({ sound: false });
+  const o = mkdtempSync(join(tmpdir(), 'fm-out-'));
+  const tune = { segment: 0.5 }; // 16-frame segments: 4 of them for 60 frames
+  await assert.rejects(render(project, { out: join(o, 'x.mp4'), workers: 1, tune: { ...tune, onFrame: (i) => { if (i === 40) throw new Error('power cut'); } } }), /power cut/);
+  const [key] = readdirSync(join(project.om, 'render'));
+  const manifest = JSON.parse(readFileSync(join(project.om, 'render', key, 'manifest.json'), 'utf8'));
+  assert.deepEqual(Object.keys(manifest.segments).sort(), ['seg-0000.mp4', 'seg-0001.mp4']);
+  assert.match(manifest.segments['seg-0000.mp4'].sha256, /^[0-9a-f]{64}$/);
+  // one complete segment is damaged on disk: its hash no longer matches, so it is rendered again
+  writeFileSync(join(project.om, 'render', key, 'seg-0001.mp4'), 'garbage');
+  const notes = [], logs = [];
+  const out = await render(project, { out: join(o, 'resumed.mp4'), workers: 1, tune, onNote: (l) => notes.push(l), onLog: (l) => logs.push(l) });
+  assert.ok(notes.some((l) => /resume\s+1 of 4 segments/.test(l)), notes.join('\n'));
+  assert.ok(logs.some((l) => /done\s+44 of 60 frames rendered/.test(l)), logs.join('\n'));
+  assert.equal(probe(out, 'nb_read_packets'), '60');
+  assert.equal(existsSync(join(project.om, 'render', key)), false, 'delivered: the segments are gone');
+  await render(project, { out: join(o, 'fresh.mp4'), workers: 1, tune });
+  assert.deepEqual(md5s(out), md5s(join(o, 'fresh.mp4')), 'resumed = rendered in one go');
+});
+
+// The browsers this test process started (render workers), newest last.
+const browsers = () => spawnSync('ps', ['-o', 'pid=,args=', '--ppid', String(process.pid)], { encoding: 'utf8' }).stdout.split('\n').filter((l) => /remote-debugging-pipe/.test(l)).map((l) => Number(l.trim().split(/\s+/)[0]));
+
+test('fm render watchdog: a browser that freezes or dies is replaced and its frames retried', { skip }, async () => {
+  const { project } = makeFilm({ sound: false, video: false });
+  const o = mkdtempSync(join(tmpdir(), 'fm-out-'));
+  for (const sig of ['SIGSTOP', 'SIGKILL']) {
+    const warns = [];
+    let done = false;
+    const out = await render(project, { out: join(o, `${sig}.mp4`), workers: 2, tune: { stallTimeout: 3000, onFrame: (i) => { if (i === 20 && !done) { done = true; process.kill(-browsers()[0], sig); } } }, onWarn: (w) => warns.push(w) });
+    assert.equal(probe(out, 'nb_read_packets'), '60', sig);
+    assert.ok(warns.some((w) => /browser \d at frame \d+ .*restarted it, retrying frames/.test(w)), `${sig}: ${warns.join('\n')}`);
+  }
+});
+
+test('fm render watchdog: a page that hangs on a frame fails after the retries, saying where', { skip }, async () => {
+  const { project } = makeFilm({ sound: false, video: false, script: 'const real = window.__timelines.film.seek; window.__timelines.film.seek = (t) => { real(t); if (t > 1.5) for (;;); };' });
+  const warns = [];
+  await assert.rejects(render(project, { out: join(mkdtempSync(join(tmpdir(), 'fm-out-')), 'x.mp4'), workers: 1, tune: { stallTimeout: 2000, retries: 1 }, onWarn: (w) => warns.push(w) }), /failed 2 times at frame 46 \(1\.53s\).*the page hangs there/);
+  assert.equal(warns.filter((w) => /restarted it/.test(w)).length, 1);
+});
+
+const shell = process.env.FM_HEADLESS_SHELL;
+test('fm render with chrome-headless-shell: BeginFrame capture, the same pixels as a screenshot', { skip: skip || (!shell && 'set FM_HEADLESS_SHELL to a chrome-headless-shell') }, async () => {
+  const { project } = makeFilm({ sound: false });
+  const o = mkdtempSync(join(tmpdir(), 'fm-out-'));
+  const logs = [];
+  const prev = process.env.FM_CHROME;
+  process.env.FM_CHROME = shell;
+  try {
+    await render(project, { out: join(o, 'bf.mp4'), workers: 1, onLog: (l) => logs.push(l) });
+    await render(project, { out: join(o, 'shot.mp4'), workers: 1, tune: { beginFrame: false } });
+  } finally { process.env.FM_CHROME = prev; }
+  assert.ok(logs.some((l) => /BeginFrame/.test(l)), logs.join('\n'));
+  assert.deepEqual(md5s(join(o, 'bf.mp4')), md5s(join(o, 'shot.mp4')));
 });

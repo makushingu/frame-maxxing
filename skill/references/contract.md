@@ -47,7 +47,7 @@ What a person may want to change without you: titles, numbers, colours, holds, d
 
 ## Scenes
 
-`tl.addLabel('scene:<id>', t)` marks each scene. The studio draws the scene strip, comments carry the scene, `!mark:<id>!` in a score lands on it, `fm qa` compares cuts against these labels.
+`tl.addLabel('scene:<id>', t)` marks each scene. The studio draws the scene strip, comments carry the scene, `!mark:<id>!` in a score lands on it, `fm qa` compares cuts against these labels. `tl.addLabel('cut:<id>', t)` marks a hard cut inside a scene. `fm render --blur` never blends a frame across either kind of label; `fm verify` samples either side of each.
 
 ## FM.timeline
 
