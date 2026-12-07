@@ -101,9 +101,9 @@ flowchart LR
 - **Renders keep going when your laptop closes.** Sessions run on your server; start a 3-minute render from your phone and come back to the MP4.
 - **See the result where you chat.** The file viewer shows images and videos inline, with thumbnails: stills, contact sheets and the final render, without downloading anything.
 - **Videos on a schedule.** Agents with a daily budget, started by a schedule, a webhook or a Telegram message, and plain crons, can make and publish a weekly changelog film or a release video on every tag.
-- **Told when it is done.** The Telegram bridge pings your phone when the render is done; reply there to ask for the next change.
+- **Told when it is done.** Every finished render lands in the Harness feed and on Telegram; reply there to ask for the next change.
 - **A browser on the server.** The Harness Browser opens your product so the agent can capture real screenshots for the film.
-- **Two pipelines.** Frame Maxxing is Remotion-free; Harness also ships `maxxing video` (Remotion) and video skills, plus tasks, backups and extensions for your own dashboard widgets.
+- **Built in.** Harness installs Frame Maxxing for you (`maxxing deps update`), puts `fm` and its agent skill in every session, renders with the server's Chromium, and posts each finished film to its notifications feed (and Telegram) with a link to watch it. `maxxing video new <dir>` starts a project.
 
 Harness Maxxing is fair source; Frame Maxxing is MIT and works without it.
 
