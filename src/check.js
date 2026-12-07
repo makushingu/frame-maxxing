@@ -243,6 +243,11 @@ export async function checkPage(project, { samples = 24, fps = 30, readRate = 3.
     const book = await film.evaluate(`(() => { const r = document.querySelector('[data-composition-id]'), tls = Object.values(window.__timelines || {}).filter((t) => t && t.duration); const a = document.getElementById('fm-sound');
       return { root: r && parseFloat(r.getAttribute('data-duration')) || null, tl: tls.reduce((m, t) => Math.max(m, t.duration()), 0), sound: a ? parseFloat(a.getAttribute('data-duration')) : null }; })()`);
     if (book.root && book.tl > book.root + 0.05) add('warning', 'cut-off', `the timeline runs ${book.tl.toFixed(2)}s but the root says data-duration="${book.root}" — the end is cut off`);
+    // the narration (and the last caption) must end before the film does, or the render cuts the last words off
+    const said = await film.evaluate(`(() => { const v = document.getElementById('fm-voice'), c = document.getElementById('fm-cues'); let w = null; try { w = c ? JSON.parse(c.textContent).words : null; } catch (e) {}
+      return { voice: v ? (parseFloat(v.getAttribute('data-start')) || 0) + (parseFloat(v.getAttribute('data-duration')) || 0) : null, word: w && w.length ? w[w.length - 1].end : null }; })()`);
+    const saidEnd = Math.max(said.voice ?? 0, said.word ?? 0);
+    if (saidEnd > dur + 0.05) add('warning', 'voice-cut', `the narration ends at ${saidEnd.toFixed(2)}s but the film at ${dur.toFixed(2)}s — its last words are cut off: lengthen the timeline (end hold) to at least ${(saidEnd + 0.5).toFixed(1)}s`, dur);
     if (book.sound != null && Math.abs(book.sound - dur) > 0.1) add('warning', 'stale-sound', `the soundtrack is ${book.sound.toFixed(2)}s, the film ${dur.toFixed(2)}s — run fm sound`);
     // external music: its file is there, its beat map is current, and the scene cuts sit on its beats
     const mus = await film.evaluate(`(() => { const o = window.__fm || {}, m = o.sound ? o.sound().music : null; return { src: m && m.src || null, map: o.beatData ? o.beatData() : null }; })()`);
