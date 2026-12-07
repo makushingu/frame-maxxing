@@ -3,7 +3,7 @@
 // All browsers start together, the sound encodes while the picture renders, work is dealt in small runs of frames.
 // The picture is made in ~10 s segments kept in .fm/render/<key>/ until delivery, so a killed render resumes; a browser
 // that hangs or crashes is replaced and its frames retried.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
@@ -423,7 +423,20 @@ export async function render(project, { format, fps, out, transparent = false, b
   onLog(`done     ${r.stats.renderedFrames} of ${r.frames} frames rendered in ${r.stats.renderSeconds.toFixed(1)}s (${(r.stats.renderedFrames / r.stats.renderSeconds).toFixed(1)} fps), total ${r.stats.totalSeconds.toFixed(1)}s, workers ${r.stats.workers}, sound ${r.stats.audio}${r.stats.loudness?.lufs != null ? `, ${r.stats.loudness.lufs} LUFS` : ''}${r.stats.master ? ` (voice + bed levelled to -14 LUFS: ${r.stats.master.gain >= 0 ? '+' : ''}${r.stats.master.gain} dB, true peak ${r.stats.master.peak} dBTP)` : ''}`);
   mkdirSync(project.om, { recursive: true });
   writeFileSync(join(project.om, 'renders.jsonl'), JSON.stringify({ at: new Date().toISOString(), out: target, token, fps, format, video, workers: r.stats.workers, seconds: r.stats.totalSeconds, scenes: r.stats.scenes, ...(r.stats.tracks?.length ? { tracks: r.stats.tracks } : {}), ...(r.stats.master ? { master: r.stats.master } : {}), ...(blur > 1 ? { blur } : {}), ...(transparent ? { transparent: true } : {}) }) + '\n', { flag: 'a' });
+  onRendered(target, { root: project.root, duration: r.frames / fps, lufs: r.stats.loudness?.lufs, onWarn });
   return target;
+}
+
+// FM_ON_RENDER: a command run after each finished render (a notification, an upload…). The values reach it only as
+// environment variables (FM_FILE, FM_PROJECT, FM_DURATION, FM_SUMMARY), never inside the command line; a hook that
+// fails or hangs (20 s) is a warning, the film is already written.
+export function onRendered(file, { root, duration, lufs, onWarn = () => {}, command = process.env.FM_ON_RENDER, timeout = 20000 }) {
+  if (!command?.trim()) return;
+  const mb = (statSync(file).size / 1e6).toFixed(1);
+  const summary = `${mb} MB, ${duration.toFixed(1)} s${lufs != null ? `, ${lufs} LUFS` : ''}`;
+  const env = { ...process.env, FM_FILE: resolve(file), FM_PROJECT: resolve(root), FM_DURATION: duration.toFixed(2), FM_SUMMARY: summary };
+  const r = spawnSync(command, { shell: true, env, timeout, stdio: ['ignore', 2, 'pipe'], encoding: 'utf8' });
+  if (r.error || r.status !== 0) onWarn(`FM_ON_RENDER ${r.error?.code === 'ETIMEDOUT' ? `still running after ${timeout / 1000}s, stopped` : r.error ? r.error.message : `exited with ${r.status ?? r.signal}`}${r.stderr?.trim() ? `: ${lastLine(r.stderr)}` : ''}`);
 }
 
 // Make sure an overlay really is see-through: an alpha pixel format, and a middle frame that is not opaque

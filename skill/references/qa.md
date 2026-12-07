@@ -56,6 +56,8 @@ Shuffled fails: a frame depends on the one before (a `to` from another tween, a 
 
 `fm render` keeps ~10 s segments (SHA-256 each) in `.fm/render/<key>/` until delivery: re-run after a kill redoes only missing or damaged ones. A browser stuck 60 s or crashed is restarted, its frames retried twice, then the render fails naming the frame.
 
+`FM_ON_RENDER=<command>` runs after each render with `FM_FILE`, `FM_PROJECT`, `FM_DURATION`, `FM_SUMMARY` in its environment; failing only warns.
+
 ## 3. `fm qa` — after rendering
 
 `fm qa <dir|video> --sheet` (`--loop` for loops) decodes at 96×54 gray.
@@ -87,9 +89,9 @@ Numbers find breakage, not badness.
 1. **Key frames:** `fm still <dir> --at 0,<mid>,<end>`, 0.3 s after each scene start, the last 0.5 s; `fm look <comment-id>` for a comment.
 2. **Every cut**, before and after: half-built states, overlaps.
 3. **Contact sheet:** `fm qa --sheet [fps]` (4 fps, 6×6 tiles): identical neighbours (dead), repeated layouts (slides), a tile caught half-way.
-4. **Phone size** (~360 px wide): unreadable there = too small. **Full resolution** for scale and fine type.
+4. **Phone size** (~360 px wide) and **full resolution** (scale, fine type).
 
-**Critique pass with fresh eyes**, as a stranger or by a reviewer who never saw your notes:
+**Critique pass with fresh eyes**, as a stranger who never saw your notes:
 
 - Frame 0 hooks and works as a poster? Every text readable at phone size, long enough?
 - Product real (captures, logo file), not drawn? Each move has a purpose?
@@ -100,11 +102,11 @@ Numbers find breakage, not badness.
 
 Score each scene 1-5 (hook, clarity, motion, polish); fix all under 4, lowest first.
 
-**Fix and re-measure** one class of problem at a time: `fm check`, render, `fm qa`, re-look at the touched frames and a few others, until numbers pass and the critique is closed. Craft fixes: [direction.md](direction.md).
+**Fix and re-measure** one class of problem at a time (`fm check`, render, `fm qa`, the touched frames) until numbers pass and the critique is closed. Craft fixes: [direction.md](direction.md).
 
 ## 5. Rule: measure, never claim unmeasured
 
-Every claim cites a command output: loudness the LUFS line, "no pops" the `fm qa` line, "readable on a phone" the stills viewed. Unmeasured goes under "Not checked", never "should be fine".
+Every claim cites a command output: loudness the LUFS line, "no pops" the `fm qa` line, "readable on a phone" the stills viewed. Unmeasured goes under "Not checked".
 
 ## 6. Delivery report
 
