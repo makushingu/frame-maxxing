@@ -1,4 +1,4 @@
-// framemaxxing tween: a small, deterministic timeline for films (the GSAP-style API most films need).
+// Frame Maxxing tween: a small, deterministic timeline for films (the GSAP-style API most films need).
 //   const tl = FM.timeline({ defaults: { ease: 'power3.out', duration: .6 } });
 //   tl.fromTo('.title', { opacity: 0, y: 40 }, { opacity: 1, y: 0, stagger: .05 }, .2).addLabel('scene:end', 3);
 //   window.__timelines.film = tl;
@@ -269,7 +269,7 @@
   FM.Timeline = Timeline;
 })();
 
-// framemaxxing helpers: time-driven engines, pickable regions, cues, sound hits, camera.
+// Frame Maxxing helpers: time-driven engines, pickable regions, cues, sound hits, camera.
 (function () {
   const FM = (window.FM = window.FM || {});
 
@@ -336,7 +336,7 @@
         if (++seen === (nth || 1)) return edge === 'end' ? w.end : w.start;
       }
     }
-    throw new Error(`framemaxxing: no cue "${word}"${nth > 1 ? ` #${nth}` : ''} in fm-cues (${list.length} words)`);
+    throw new Error(`Frame Maxxing: no cue "${word}"${nth > 1 ? ` #${nth}` : ''} in fm-cues (${list.length} words)`);
   };
   FM.words = () => load().slice();
 
@@ -405,7 +405,7 @@
     };
     const find = () => tl || (window.__timelines || {})[root.getAttribute('data-composition-id')] || Object.values(window.__timelines || {})[0];
     if (find()) attach(find());
-    else document.addEventListener('DOMContentLoaded', () => { if (!find()) throw new Error('framemaxxing: FM.captions found no timeline in window.__timelines'); attach(find()); }, { once: true });
+    else document.addEventListener('DOMContentLoaded', () => { if (!find()) throw new Error('Frame Maxxing: FM.captions found no timeline in window.__timelines'); attach(find()); }, { once: true });
     draw(0);
     return { el: box, draw };
   };
@@ -415,7 +415,7 @@
   let music = {};
   FM.sfx = function (name, at, opts) {
     const t = Number(at);
-    if (!(t >= 0)) throw new Error(`framemaxxing: FM.sfx('${name}') needs a time ≥ 0, got ${at}`);
+    if (!(t >= 0)) throw new Error(`Frame Maxxing: FM.sfx('${name}') needs a time ≥ 0, got ${at}`);
     hits.push({ ...(opts || {}), name: String(name), at: t });
     return t;
   };
@@ -443,7 +443,7 @@
     if (d) return beatAt(d.beats, Number(n));
     // a declared track whose beats `fm sound` has not read yet counts at 120 until it has (the map replaces this at once)
     const b = Number(bpm || music.bpm || (beatData() || {}).bpm || (music.src ? 120 : 0));
-    if (!(b > 0)) throw new Error('framemaxxing: FM.beat needs a bpm — call FM.music({ bpm }) first');
+    if (!(b > 0)) throw new Error('Frame Maxxing: FM.beat needs a bpm — call FM.music({ bpm }) first');
     return (Number(n) * 60) / b;
   };
   FM.downbeat = function (n) {
@@ -453,13 +453,13 @@
   FM.drop = function (i) {
     const d = beatData(), k = Number(i) || 0;
     if (!d) return 8 * (k + 1);
-    if (!d.drops || !d.drops[k]) throw new Error(`framemaxxing: the track has no drop #${k} (${(d.drops || []).length} found) — fm beats <file> lists them; FM.downbeat(n) or FM.section(i) pick a place by bar`);
+    if (!d.drops || !d.drops[k]) throw new Error(`Frame Maxxing: the track has no drop #${k} (${(d.drops || []).length} found) — fm beats <file> lists them; FM.downbeat(n) or FM.section(i) pick a place by bar`);
     return d.drops[k].t;
   };
   FM.section = function (i) {
     const d = beatData(), k = Number(i) || 0;
     if (!d) return 8 * k;
-    if (!d.sections || !d.sections[k]) throw new Error(`framemaxxing: the track has no section #${k} (${(d.sections || []).length} found)`);
+    if (!d.sections || !d.sections[k]) throw new Error(`Frame Maxxing: the track has no section #${k} (${(d.sections || []).length} found)`);
     return d.sections[k].start;
   };
   window.__fm.beatData = () => { const d = beatData(); return d ? JSON.parse(JSON.stringify(d)) : null; };
@@ -504,7 +504,7 @@
   FM.camera = function (world, opts) {
     const o = opts || {};
     const el = typeof world === 'string' ? document.querySelector(world) : world;
-    if (!el) throw new Error(`framemaxxing: FM.camera — no element ${world}`);
+    if (!el) throw new Error(`Frame Maxxing: FM.camera — no element ${world}`);
     const root = document.querySelector('[data-composition-id]');
     const W = o.width || Number(root?.getAttribute('data-width')) || 1920;
     const H = o.height || Number(root?.getAttribute('data-height')) || 1080;
@@ -517,7 +517,7 @@
     // world coordinates of an element, measured against the world's box (camera pose and preview scale cancel out)
     const box = (target) => {
       const t = typeof target === 'string' ? el.querySelector(target) || document.querySelector(target) : target;
-      if (!t) throw new Error(`framemaxxing: FM.camera — no element ${target}`);
+      if (!t) throw new Error(`Frame Maxxing: FM.camera — no element ${target}`);
       const wr = el.getBoundingClientRect(), r = t.getBoundingClientRect();
       const k = wr.width / (el.offsetWidth || W);
       return { x: (r.left - wr.left) / k, y: (r.top - wr.top) / k, w: r.width / k, h: r.height / k };
@@ -566,7 +566,7 @@
     let world = null;
     if (!three) {
       world = typeof subject === 'string' ? document.querySelector(subject) : subject;
-      if (!world) throw new Error(`framemaxxing: FM.space — no element ${subject}`);
+      if (!world) throw new Error(`Frame Maxxing: FM.space — no element ${subject}`);
       if (getComputedStyle(world).position === 'static') world.style.position = 'absolute';
       Object.assign(world.style, { left: '0px', top: '0px', width: W + 'px', height: H + 'px', transformOrigin: '0 0 0', transformStyle: 'preserve-3d' });
       world.parentElement.style.perspectiveOrigin = `${W / 2}px ${H / 2}px`;
@@ -581,7 +581,7 @@
     // where an element sits in the world: its layout box through the transforms of the positioned elements above it
     const locate = (sel) => {
       const el = typeof sel === 'string' ? (world || document).querySelector(sel) || document.querySelector(sel) : sel;
-      if (!el) throw new Error(`framemaxxing: FM.space — no element ${sel}`);
+      if (!el) throw new Error(`Frame Maxxing: FM.space — no element ${sel}`);
       let m = new DOMMatrix(), n = el;
       while (n && n !== world) {
         const cs = getComputedStyle(n);

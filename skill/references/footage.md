@@ -48,7 +48,7 @@ A filler is cut from its start to `--pad` (0.05 s) before the next word, so the 
 - Each join gets a 10 ms audio crossfade that borrows 5 ms of the removed sound on each side: no click, no drift.
 - Pieces shorter than 40 ms are dropped; ranges less than 50 ms apart are merged.
 - Jump cuts on a talking head are normal for shorts. For a calmer edit, keep more pause (`--min 0.7 --pad 0.12`), or
-  cover a join with a B-roll page made in framemaxxing.
+  cover a join with a B-roll page made in Frame Maxxing.
 
 ## Reframing
 
@@ -71,7 +71,7 @@ Beside `out.mp4` the render writes:
 To move captions, markers or `FM.sfx` times made against the source:
 
 ```js
-import { remap } from 'framemaxxing/src/cut.js';
+import { remap } from 'frame-maxxing/src/cut.js';
 const map = JSON.parse(readFileSync('out.timemap.json', 'utf8'));
 remap(12.4, map); // new time; a time inside a removed range lands on the join; past the end → null
 ```

@@ -1,4 +1,4 @@
-# framemaxxing
+# Frame Maxxing
 
 Your coding agent makes the video. Claude Code, Codex or OpenCode writes the film as one HTML page; `fm` checks it, renders it to MP4 in Chrome, scores it with music written for its cuts, adds sound effects on the frames where things land, and measures the result before you see it: pops, dead time, cuts against the plan, loudness, readable text. You watch it in the studio, click the frame where something is wrong, type what you want, and the agent changes exactly that. No timeline editor, no stock template, no cloud. MIT.
 
@@ -7,7 +7,7 @@ Your coding agent makes the video. Claude Code, Codex or OpenCode writes the fil
 Needs Node 22+, FFmpeg and Chrome.
 
 ```sh
-git clone <this-repo-url> framemaxxing && cd framemaxxing
+git clone https://github.com/makushingu/frame-maxxing.git && cd frame-maxxing
 npm link            # puts `fm` on your PATH (or use: node bin/fm.js …)
 fm doctor           # Node, FFmpeg, Chrome
 fm new my-film && fm studio my-film
@@ -21,7 +21,7 @@ The agent reads one file, `skill/SKILL.md` (~1,500 words), and loads a reference
 
 | Agent | Install |
 |---|---|
-| Claude Code | `cp -r skill ~/.claude/skills/framemaxxing` (or `.claude/skills/framemaxxing` in a project) |
+| Claude Code | `cp -r skill ~/.claude/skills/frame-maxxing` (or `.claude/skills/frame-maxxing` in a project) |
 | Codex | keep `AGENTS.md` at the repo root, or copy `skill/` next to your project and point your `AGENTS.md` at `skill/SKILL.md` |
 | OpenCode and others | point the agent's instructions file at `skill/SKILL.md` |
 
@@ -75,16 +75,16 @@ flowchart LR
 
 ## Best with Harness Maxxing
 
-[Harness Maxxing](https://harness-maxxing.com) ([GitHub](https://github.com/makushingu/harness-maxxing)) is a self-hosted web control room for Claude Code and Codex. framemaxxing runs well on it:
+[Harness Maxxing](https://harness-maxxing.com) ([GitHub](https://github.com/makushingu/harness-maxxing)) is a self-hosted web control room for Claude Code and Codex. Frame Maxxing runs well on it:
 
 - **Renders keep going when your laptop closes.** Sessions run on your server; start a 3-minute render from your phone and come back to the MP4.
 - **See the result where you chat.** The file viewer shows images and videos inline, with thumbnails: stills, contact sheets and the final render, without downloading anything.
 - **Videos on a schedule.** Agents with a daily budget, started by a schedule, a webhook or a Telegram message, and plain crons, can make and publish a weekly changelog film or a release video on every tag.
 - **Told when it is done.** The Telegram bridge pings your phone when the render is done; reply there to ask for the next change.
 - **A browser on the server.** The Harness Browser opens your product so the agent can capture real screenshots for the film.
-- **Two pipelines.** framemaxxing is Remotion-free; Harness also ships `maxxing video` (Remotion) and video skills, plus tasks, backups and extensions for your own dashboard widgets.
+- **Two pipelines.** Frame Maxxing is Remotion-free; Harness also ships `maxxing video` (Remotion) and video skills, plus tasks, backups and extensions for your own dashboard widgets.
 
-Harness Maxxing is fair source; framemaxxing is MIT and works without it.
+Harness Maxxing is fair source; Frame Maxxing is MIT and works without it.
 
 ## Credits
 

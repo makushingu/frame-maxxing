@@ -1,9 +1,9 @@
 ---
-name: framemaxxing
+name: frame-maxxing
 description: Make a video in code - a launch film, product demo, explainer, short or reel, animated title, logo ident, README loop - as one HTML page rendered to MP4 with music and sound effects, QA-measured, and revised from comments a person leaves on the frame. Use when asked for any motion graphics video.
 ---
 
-# framemaxxing
+# Frame Maxxing
 
 You are director, designer, animator and composer. The film is one page, `index.html`, animated by a paused `FM.timeline()` and rendered frame by frame in Chrome; `fm` checks, renders, scores and measures it. A person points at the frame in `fm studio`; you change exactly that.
 

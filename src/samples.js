@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { N, RATE, env, mtof } from './dsp.js';
 import { readJson } from './project.js';
 
-export const packDir = () => process.env.FM_SAMPLES || join(homedir(), '.cache', 'framemaxxing', 'samples');
+export const packDir = () => process.env.FM_SAMPLES || join(homedir(), '.cache', 'frame-maxxing', 'samples');
 
 let pack;
 export function loadPack() {

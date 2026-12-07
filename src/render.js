@@ -130,7 +130,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     if (rewrote) { await closeAll(films); films = await openAll(films.length); }
   }
   const sig = await films[0].evaluate('window.__fmEngine.signature()').catch(() => null);
-  if (sig?.on) onNote(`signature on: "Made with framemaxxing" in a free corner for the last 1.2s (data-fm-signature="off" removes it)`);
+  if (sig?.on) onNote(`signature on: "Made with Frame Maxxing" in a free corner for the last 1.2s (data-fm-signature="off" removes it)`);
   const tmp = mkdtempSync(join(tmpdir(), 'fm-render-'));
   const forgetTmp = cleanupOnInterrupt(() => rmSync(tmp, { recursive: true, force: true }));
   const picture = join(tmp, format === 'gif' ? 'picture.mp4' : `picture.${format}`);

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseAbc } from './composer.js';
 
 const CASES = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill', 'references', 'scores');
-export const historyFile = () => join(process.env.FM_HOME || join(homedir(), '.framemaxxing'), 'soundtracks.jsonl');
+export const historyFile = () => join(process.env.FM_HOME || join(homedir(), '.frame-maxxing'), 'soundtracks.jsonl');
 
 // tempo (first Q:), key (K:), meter, and the band: each voice's instrument (drum voices by kit)
 export function soundprint(text) {

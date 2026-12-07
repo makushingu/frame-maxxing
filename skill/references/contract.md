@@ -19,7 +19,7 @@ my-film/
 - One element with `data-composition-id="film"`, `data-width="1920"`, `data-height="1080"` (9:16: `1080`×`1920`).
 - One paused timeline: `window.__timelines['film'] = tl` (key = the composition id). The engine creates `window.__timelines`.
 - The film lasts as long as the timeline unless the root sets `data-duration`. End with the hold: `tl.to({}, { duration: V.endHold })`.
-- `data-fm-signature="on"` (or a corner: `bottom-right`, `top-left`…) on the root adds "Made with framemaxxing" for the last 1.2 s. Off by default.
+- `data-fm-signature="on"` (or a corner: `bottom-right`, `top-left`…) on the root adds "Made with Frame Maxxing" for the last 1.2 s. Off by default.
 - `FM.ready(promise)`: the engine waits for it before the first frame (fonts, a 3D scene loading).
 
 ## Variables

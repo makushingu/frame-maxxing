@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fm — the framemaxxing command line. Agents and people use the same commands.
+// fm — the Frame Maxxing command line. Agents and people use the same commands.
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -12,7 +12,7 @@ import { render } from '../src/render.js';
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = readJson(join(PKG, 'package.json')).version;
 
-const HELP = `framemaxxing ${VERSION} — films made by your coding agent, edited by pointing at the frame.
+const HELP = `Frame Maxxing ${VERSION} — films made by your coding agent, edited by pointing at the frame.
 
   fm new <dir>                          start a project from the template
   fm studio [dir] [--lang en|es|zh]     live preview; click the frame to leave comments for the agent

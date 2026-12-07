@@ -1,5 +1,5 @@
 // A project is a folder whose index.html is a composition (skill/references/contract.md) — the only source of truth.
-// Everything framemaxxing keeps on the side (history, inbox) lives in .fm/ and can be deleted safely.
+// Everything Frame Maxxing keeps on the side (history, inbox) lives in .fm/ and can be deleted safely.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';

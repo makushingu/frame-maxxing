@@ -1,4 +1,4 @@
-// framemaxxing studio. One page, no build step: the om player shows the real composition,
+// Frame Maxxing studio. One page, no build step: the om player shows the real composition,
 // this file adds pointing, direct edits and the comment loop around it.
 import { LANGS, pickLang, saveLang, setLang, lang, t, applyI18n } from './i18n.js';
 
@@ -52,7 +52,7 @@ async function boot() {
   Object.assign(S, { token: st.token, variables: st.variables, comments: st.comments, history: st.history, name: st.name, renderJob: st.render });
   if (st.scan.width) { S.w = st.scan.width; S.h = st.scan.height; }
   $('#project-name').textContent = st.name;
-  document.title = `${st.name} · framemaxxing`;
+  document.title = `${st.name} · Frame Maxxing`;
   $('#agent-cmd').textContent = 'fm inbox --wait';
   layout();
   loadPlayer();

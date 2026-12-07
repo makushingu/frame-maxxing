@@ -1,4 +1,4 @@
-// framemaxxing engine — the page side of rendering, injected before the composition's own scripts (render, stills,
+// Frame Maxxing engine — the page side of rendering, injected before the composition's own scripts (render, stills,
 // checks, and the studio preview: window.__fmConfig.video === 'live', driven by runtime/player.js). It provides:
 //   window.__timelines           registry of paused FM.timeline()s (created here if missing)
 //   FM.vars()                    the variables — defaults from <html data-composition-variables>, overridden by
@@ -160,7 +160,7 @@
   }
 
   // ---------- signature ----------
-  // "Made with framemaxxing" for the last SIG_SHOW seconds, in the film's typeface and colour, in the first corner that
+  // "Made with Frame Maxxing" for the last SIG_SHOW seconds, in the film's typeface and colour, in the first corner that
   // covers no text or picture. Opt-in: data-fm-signature="on" (or a corner name) on <html> or the root. Never on an
   // overlay render or a film shorter than SIG_MIN seconds.
   const SIG_SHOW = 1.2, SIG_FADE = 0.3, SIG_MIN = 4, SIG_ALPHA = 0.78;
@@ -255,7 +255,7 @@
       sig = document.createElement('div');
       sig.id = 'fm-signature';
       sig.setAttribute('aria-hidden', 'true');
-      sig.innerHTML = 'Made with <b>framemaxxing</b>';
+      sig.innerHTML = 'Made with <b>Frame Maxxing</b>';
       document.body.appendChild(sig);
     }
     const rs = getComputedStyle(r);

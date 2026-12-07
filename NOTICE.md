@@ -1,6 +1,6 @@
 # Third-party notices
 
-framemaxxing is MIT-licensed (see LICENSE). It is built on code and ideas from the three MIT-licensed projects below. Each one's copyright notice and the MIT permission notice (identical for all three, reproduced once at the end) apply to the parts derived from it.
+Frame Maxxing is MIT-licensed (see LICENSE). It is built on code and ideas from the three MIT-licensed projects below. Each one's copyright notice and the MIT permission notice (identical for all three, reproduced once at the end) apply to the parts derived from it.
 
 ## huashu-motion
 
@@ -22,7 +22,7 @@ Derived parts: the designed sound effects of `fm sfx` and their checks, and the 
 
 ## Ideas, no code
 
-These features were written from scratch for framemaxxing; no code or text was copied. Thanks to the projects whose ideas or formats they follow:
+These features were written from scratch for Frame Maxxing; no code or text was copied. Thanks to the projects whose ideas or formats they follow:
 
 - Word-timed captions and narration (`fm captions`, `fm voice`): hyperframes (Apache-2.0), captions-cli (MIT).
 - Footage editing (`fm cut`): ffmpeg-skill by kajisho5 (MIT).
@@ -54,7 +54,7 @@ SOFTWARE.
 
 ## Optional sample pack
 
-`fm samples build` downloads instrument recordings to `~/.cache/framemaxxing/` on the user's machine; they are not part of this repository. Sources, pinned by commit in `src/samples-build.js`:
+`fm samples build` downloads instrument recordings to `~/.cache/frame-maxxing/` on the user's machine; they are not part of this repository. Sources, pinned by commit in `src/samples-build.js`:
 
 | Source | License |
 |---|---|
