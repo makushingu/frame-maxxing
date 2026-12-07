@@ -1,0 +1,18 @@
+% Synthwave: gated snare, octave eighth bass, saw arpeggio, square lead. Retro, games, creative tools. 96-112 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Synthwave
+M:4/4
+L:1/8
+Q:1/4=104
+K:Am
+V:DR inst=drums kit=gated gain=0.9
+C,,2 D,,2 C,,2 D,,2 | C,,2 D,,2 C,, C,, D,,2 |
+V:HT inst=drums kit=gated gain=0.5
+^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, | ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, |
+V:BS inst=sinebass gain=0.8
+A,,A, A,,A, A,,A, A,,A, | F,,F, F,,F, G,,G, G,,G, |
+V:AR inst=saw gain=0.4
+A/c/e/a/ A/c/e/a/ A/c/e/a/ A/c/e/a/ | F/A/c/f/ F/A/c/f/ G/B/d/g/ G/B/d/g/ |
+V:LD inst=sqlead gain=0.5
+e4 d2 c2 | c4 B4 |

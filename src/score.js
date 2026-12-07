@@ -266,7 +266,7 @@ export const STYLES = {
     variants: {
       dizi: { leads: ['dizi'], arp: [['harp', '0.1.2.4.2.1.0.1.', 0, 0.05, -1]], about: 'flute leads, harp underneath; airy, calm' },
       erhu: { leads: ['erhu'], melody: 0.3, about: 'erhu sings over guzheng and strings; nostalgic, warm' },
-      guochao: { leads: ['guzheng', 'dizi'], bpm: [88, 100], bass: [['sub808', 'x......x..x.....', 0.4, 0.18, -2]], drums: D(['kick', 'x...x...x...x...', 0.5, 0.28], ['clap', '....x.......x...', 0.6, 0.12], ['hat808', '..x...x...x...x.', 0.5, 0.06, 0, 0.25], ['frame', '......x.......x.', 0.55, 0.15]), about: '国潮: guzheng and dizi over a modern beat' },
+      guochao: { leads: ['guzheng', 'dizi'], bpm: [88, 100], bass: [['sub808', 'x......x..x.....', 0.4, 0.18, -2]], drums: D(['kick', 'x...x...x...x...', 0.5, 0.28], ['clap', '....x.......x...', 0.6, 0.12], ['hat808', '..x...x...x...x.', 0.5, 0.06, 0, 0.25], ['frame', '......x.......x.', 0.55, 0.15]), about: 'Guochao (Chinese trend): guzheng and dizi over a modern beat' },
     },
   },
   synthwave: {

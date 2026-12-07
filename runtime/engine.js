@@ -4,7 +4,7 @@
 // screenshots and the preview (window.__fmConfig.video === 'live', driven by runtime/player.js).
 //
 // What it provides, from the composition contract (skill/references/contract.md):
-//   window.__timelines           registry of paused GSAP timelines (created here if missing)
+//   window.__timelines           registry of paused FM.timeline()s (created here if missing)
 //   FM.vars()                    the variables — defaults from <html data-composition-variables>, overridden by
 //                                window.__fmVariables, typed as declared (window.__hyperframes.getVariables(): older alias)
 //   [data-var-text] [data-var-src]   bound to the variables on DOMContentLoaded and for elements added later
@@ -390,7 +390,7 @@
     try {
       await settled();
       for (const el of videos()) { describe(el); if (state.mode === 'extract') await prepareVideo(el); else if (state.mode === 'live') { el.removeAttribute('autoplay'); try { el.pause(); } catch (e) { /* not loaded */ } } } // frames come from disk: stop the file loading
-      if (!cfg.lenient && !(duration() > 0)) throw new Error('the composition has no timeline: register a paused GSAP timeline in window.__timelines');
+      if (!cfg.lenient && !(duration() > 0)) throw new Error('the composition has no timeline: register a paused FM.timeline() in window.__timelines');
       window.__fmReady = true;
     } catch (e) { window.__fmBootFailed = String((e && e.message) || e); }
   });

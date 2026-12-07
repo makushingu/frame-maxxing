@@ -1,4 +1,4 @@
-// External music — a track someone else made (the user's own, one an AI tool generated, one from `fm music`)
+// External music — a track someone else made (the user's own, one an AI tool generated, one from a library)
 // used as the film's music bed instead of the synthesized one.
 //   planTrack(analysis, …)   which part of the file plays when: start offset, bar-line loops with crossfades when the
 //                            track is shorter than the film, a bar-aligned fade-out at the end; and the track's beats,

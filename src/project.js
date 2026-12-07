@@ -37,7 +37,7 @@ export function writeSource(project, html, baseToken, label) {
 
 // ---------- history ----------
 // Every write keeps the previous source as .fm/history/NNNNNN.html plus one log line, so undo is
-// always "go back one save" no matter who saved (studio, `fm set`, or the agent via `om save`).
+// always "go back one save" no matter who saved (studio, `fm set`, or the agent editing index.html).
 function historyDir(project) {
   const dir = join(project.om, 'history');
   mkdirSync(dir, { recursive: true });

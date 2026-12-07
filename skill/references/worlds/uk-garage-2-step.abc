@@ -1,0 +1,18 @@
+% UK garage, 2-step: skipping kick, ticking 16ths, rootless minor-9 Rhodes stabs, round sub. Urban, social, phone-first apps. 128-134 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:UK garage
+M:4/4
+L:1/8
+Q:1/4=132
+K:Cm
+V:KK inst=drums kit=808 gain=0.9
+C,,/ z/ z z z z C,,/ z/ z z | C,,/ z/ z z C,,/ z/ z z z z |
+V:SN inst=drums kit=pop gain=0.8
+^F,,/^F,,/ ^F,,/^F,,/ D,,/^F,,/ ^F,,/^F,,/ ^F,,/^F,,/ ^F,,/^F,,/ D,,/^F,,/ ^F,,/^F,,/ | ^F,,/^F,,/ ^F,,/^F,,/ D,,/^F,,/ ^F,,/^F,,/ ^F,,/^F,,/ ^F,,/^F,,/ D,,/^F,,/ ^F,,/^F,,/ |
+V:RH inst=rhodes gain=0.7
+z [EGBd] z2 [EGBd]/ z/ z z2 | z [A,CEG] z2 [A,CEG]/ z/ z z2 |
+V:SB inst=sinebass gain=0.9
+C,3 z C,/ z/ B,,3 | F,,3 z F,,/ z/ G,,3 |
+V:CH inst=pluck gain=0.6
+g/ z/ z c'/ z/ z2 g/ z/ z2 | f/ z/ z c'/ z/ z2 e/ z/ z2 |

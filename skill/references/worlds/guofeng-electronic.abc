@@ -1,0 +1,20 @@
+% Guofeng electronic: guzheng pentatonic runs, dizi melody, erhu, over tight kick, claps and 808 hats. Chinese brands, tea, heritage. 88-104 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Guofeng electronic
+M:4/4
+L:1/8
+Q:1/4=96
+K:D
+V:KK inst=drums kit=pop gain=0.7
+C,,2 z C,, ^D,,2 z C,, | C,,2 z C,, ^D,,2 C,, ^D,, |
+V:HT inst=drums kit=808 gain=0.5
+^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, | ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,,/^F,,/ ^F,, |
+V:GZ inst=guzheng gain=0.9
+D/E/F/A/ B/A/F/E/ D/E/F/A/ B/d/B/A/ | B,/D/E/F/ A/F/E/D/ E/F/A/B/ d/B/A/F/ |
+V:DZ inst=dizi role=melody gain=0.8
+A2 B d e2 d B | A4 F2 E2 |
+V:EH inst=erhu gain=0.5
+F8 | E4 D4 |
+V:SB inst=sub808 gain=0.4
+D,,4 z2 D,,2 | B,,4 A,,4 |

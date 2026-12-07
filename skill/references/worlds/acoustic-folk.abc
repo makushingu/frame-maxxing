@@ -1,0 +1,18 @@
+% Acoustic folk: stomps and claps (kit=folk), strummed guitar, off-beat uke, glockenspiel; I-IV-vi-V. Friendly, small team, family. 92-112 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Acoustic folk
+M:4/4
+L:1/8
+Q:1/4=104
+K:G
+V:BD inst=drums kit=folk gain=0.9
+C,,2 ^D,,2 C,,2 ^D,,2 | C,,2 ^D,,2 C,, C,, ^D,,2 |
+V:SH inst=drums kit=folk gain=0.5
+^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, | ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, ^F,, |
+V:GT inst=guitar gain=0.7
+[G,DGB]2 [G,DGB] [G,DGB] z [G,DGB] [G,DGB]2 | [CEGc]2 [CEGc] [CEGc] z [DFAd] [DFAd]2 |
+V:UK inst=uke gain=0.5
+z [GBd] z [GBd] z [GBd] z [GBd] | z [Gce] z [Gce] z [Adf] z [Adf] |
+V:GL inst=glock gain=0.5
+d'2 b2 g2 b2 | c'2 e'2 d'4 |

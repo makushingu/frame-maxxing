@@ -1,0 +1,18 @@
+% Funk and disco: kick on every beat, octave 16th bass, off-beat clav, brass stab at phrase end. Joy, creators, humour. 108-120 BPM.
+% A two-bar groove: keep the feel, write your own melody, harmony and structure.
+X:1
+T:Funk and disco
+M:4/4
+L:1/8
+Q:1/4=114
+K:Edor
+V:KK inst=drums kit=acoustic gain=0.9
+C,,2 [C,,D,,]2 C,,2 [C,,D,,]2 | C,,2 [C,,D,,]2 C,,2 [C,,D,,]2 |
+V:HT inst=drums kit=acoustic gain=0.6
+z ^A,, z ^A,, z ^A,, z ^A,, | z ^A,, z ^A,, z ^A,, ^F,,/^F,,/ ^A,, |
+V:BS inst=bass gain=0.9
+E,,/E,/ z/E,,/ E,/z/ G,,/A,,/ E,,/E,/ z/E,,/ D,/z/ B,,/D,/ | E,,/E,/ z/E,,/ E,/z/ G,,/A,,/ A,,/A,/ z/A,,/ G,/z/ D,/B,,/ |
+V:CL inst=clav gain=0.6
+z/ [GBe]/ z [GBe]/ z/ z z/ [GBe]/ z [GBe]/ z/ z | z/ [Ace]/ z [Ace]/ z/ z z/ [GBd]/ z [GBd]/ z/ z |
+V:BR inst=brass gain=0.6
+z8 | z6 [Bdg]/ z/ [Bdg] |
