@@ -99,8 +99,7 @@ async function renderFrames(project, { fps, out, format = 'mp4', transparent = f
     onLog(`film     ${film.info.width}x${film.info.height}, ${duration}s at ${fps} fps = ${frames} frames, ${format}${transparent ? ' with alpha' : ''}, video ${video}`);
     onLog(`workers  ${count}  ${at()}`);
 
-    // Footage and sound tracks the page declares.
-    // a window without data-duration is open-ended; Infinity comes back from the page as null
+    // footage and sound tracks the page declares (no data-duration = open-ended: Infinity comes back as null)
     const items = (await film.media()).map((m) => ({ ...m, duration: m.duration == null ? Infinity : m.duration }));
     const tracks = [];
     const clips = items.filter((m) => m.tag === 'video' && m.src);
@@ -282,10 +281,8 @@ export function nextOutput(project, ext) {
   }
 }
 
-// --transparent: an overlay layer for an editor (CapCut / Premiere / Final Cut). MOV is ProRes 4444
-// with alpha (WebM VP9 alpha also works); a composition that declares a boolean variable
-// `transparent` gets it set to true for this render (hide the footage, clear the background); the
-// sound is dropped because the edit underneath already has it; and the result is checked for alpha.
+// --transparent: an overlay for an editor (ProRes 4444 MOV or VP9 WebM with alpha), no sound; a boolean variable
+// `transparent` is set to true for the render, and the result is checked for alpha.
 export async function render(project, { format, fps, out, transparent = false, blur = 1, video = 'extract', workers, frameFormat, tune = {}, allowPageErrors = false, prepare = null, onLog = () => {}, onNote = onLog, onWarn = () => {} } = {}) {
   const { html } = readSource(project);
   // --out film.gif with no --format: the extension says it
@@ -294,9 +291,7 @@ export async function render(project, { format, fps, out, transparent = false, b
   if (!FORMATS.includes(format)) throw new FmError(`format must be one of ${FORMATS.join(', ')}`);
   if (transparent && !ALPHA.includes(format)) throw new FmError(`--transparent needs a format with alpha: ${ALPHA.join(' or ')} (${format} has none)`);
   if (![24, 25, 30, 50, 60].includes(Number(fps))) throw new FmError('fps must be 24, 25, 30, 50 or 60');
-  // --blur N: motion blur by rendering N subframes per output frame and averaging them, the way a
-  // film camera's open shutter smears fast motion. Fast moves stop strobing; still frames are unchanged.
-  // `--blur` alone: as many subframes as fit, up to 8 (4 leaves visible ghosts on very fast moves).
+  // --blur N: N subframes averaged per frame (a film camera's open shutter); `--blur` alone: as many as fit, up to 8
   blur = blur === true ? Math.min(8, Math.floor(240 / fps)) : Math.round(Number(blur) || 1);
   if (blur > 1 && (transparent || format === 'gif')) throw new FmError('--blur works with mp4, mov and webm (not with --transparent or gif)');
   if (blur > 1 && fps * blur > 240) throw new FmError(`--blur ${blur} at ${fps} fps needs ${fps * blur} sub-frames a second; the limit is 240 — lower --blur or --fps`);

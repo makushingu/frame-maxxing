@@ -1,7 +1,5 @@
-// The film's sound track: whatever the composition declares as audio, put under the picture with as little
-// processing as possible. One track that starts at 0 is wrapped as it is — no filter touches it, so the
-// film is exactly as loud as the file (a mix filter that averages its inputs would make it quieter).
-// Several tracks are placed with adelay/atrim/volume and summed without normalising.
+// The film's sound track: one track from 0 is wrapped as it is (the film is exactly as loud as the file); several are
+// placed with atrim/adelay/volume and summed without normalising.
 import { FmError, run, runAsync } from './project.js';
 
 const r3 = (n) => Math.round(n * 1000) / 1000;

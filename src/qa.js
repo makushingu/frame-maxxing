@@ -1,8 +1,5 @@
-// fm qa — what a frame-by-frame look at a render can catch automatically. Reads the decoded video
-// at low resolution and reports: single-frame pops (a frame that jumps and jumps back), dead time
-// (stretches where nothing moves), hard cuts and how they match the film's scene labels, luminance
-// flashes, black stretches, whether the last frame matches the first (loops), the motion curve per
-// second, and the sound: EBU R128 loudness, true peak, loudness range and silent gaps.
+// fm qa — what a low-resolution, frame-by-frame look at a render catches: pops, dead time, hard cuts against the scene
+// labels, flashes, black stretches, loops, motion per second, and the sound (loudness, true peak, range, silences).
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ebur128 } from './audio.js';
@@ -104,18 +101,13 @@ export function qa(file, { loop = false, lufs = -14, scenes = null } = {}) {
   const m = measure(file, info.audio);
   const sound = m.sound && { lufs: m.sound.lufs ?? null, peak: m.sound.peak ?? null, lra: m.sound.lra ?? null, target: lufs,
     silences: m.sound.silences.map((x) => { const to = x.to ?? +info.duration.toFixed(2); return { from: x.from, to, seconds: +(to - x.from).toFixed(2) }; }) };
-  // The opening and the whole: what separates a film people watch from a slide deck that happens to move. Measured on
-  // 15 films the user signed off (2026-10) against a one-line film by a new user: their strongest second in the first
-  // 5 s was 2.0–24 (median ~6) with no still stretch over 1.1 s there, and the whole film averaged 0.85–5.8; the
-  // one-line film peaked at 0.9 in its first 5 s, stood still from 0.95 to 4.2 s and averaged 0.18 with no cut.
+  // The opening and the whole: a film people watch vs a slide deck that moves (approved films: strongest second in the
+  // first 5 s ≥ 2, no still stretch over 1.1 s there, whole film ≥ 0.85; a one-line film: 0.9, still 3 s, 0.18).
   const head = perSec.slice(0, 5), stillHead = dead.filter((x) => x.from < 5 && x.seconds >= 1.5);
   const opening = { peak: head.length ? Math.max(...head) : 0, still: stillHead, flat: info.duration >= 6 && ((head.length ? Math.max(...head) : 0) < 1.5 || stillHead.length > 0) };
   const flatFilm = info.duration >= 6 && mean < 0.6 && cuts.length / info.duration * 60 < 3;
-  // Frame 0 is the poster: feeds and players show it before the film plays, a README GIF shows it while it loads, a
-  // share preview often is it. "Content" = pixels away from the frame's median grey and edges between neighbours.
-  // Measured 2026-10-22: films that open on their subject had 7–94 % such pixels and 2–18 % edges in frame 0; a blank
-  // page, black, or a lone small mark on black had under 2.5 % and 1.2 % (three of the user's approved films opened
-  // that way, fading up over ~2 s — fine to watch, an empty poster).
+  // Frame 0 is the poster (feeds, players, share previews show it). "Content" = pixels away from the median grey and edges
+  // between neighbours: films opening on their subject have 7–94 % / 2–18 %; a blank or black frame under 2.5 % / 1.2 %.
   const content = (px) => {
     const m = median(px);
     let far = 0, edges = 0;
@@ -172,10 +164,8 @@ export function renderScenes(om, file) {
   return rows.reverse().find((x) => x.out === file)?.scenes || null;
 }
 
-// fm qa --sheet — the whole film as a few pictures: frames at a steady rate, tiled left to right, top to
-// bottom. Looking at one still per scene finds layout faults; looking at every quarter second finds what a
-// viewer feels: a stretch where neighbouring tiles are the same picture (dead), a run of scenes that are all
-// the same picture with different content (slides), the one frame where something is half-way and ugly.
+// fm qa --sheet — the whole film as a few pictures: frames at a steady rate, tiled left to right, top to bottom
+// (dead stretches, slide-like scenes and ugly half-way frames show at a glance).
 export function sheet(file, outDir, { fps = 4, cols = 6, rows = 6, width = 384 } = {}) {
   if (!existsSync(file)) throw new FmError(`no such video: ${file}`);
   const p = probe(file), per = cols * rows, stem = basename(file).replace(/\.[^.]+$/, '');

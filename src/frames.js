@@ -1,9 +1,6 @@
-// Video footage for a render: ffmpeg decodes the part of each clip a film actually shows into an image
-// sequence, and the page shows those images in place of the <video> (runtime/engine.js). Every frame
-// the film needs exists as a file or the render stops — nothing is ever drawn from "whatever was loaded".
-//
-// The images are named by presentation order (00000001.png …) and come with the exact timestamp of each,
-// so the page can pick "the frame a player would show at media time m", also for variable-frame-rate files.
+// Video footage for a render: ffmpeg decodes the part of each clip the film shows into images (named by presentation
+// order, with each timestamp, so variable frame rates work), and the page shows them in place of the <video>.
+// Every frame the film needs exists as a file or the render stops.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -44,7 +41,7 @@ export function frameAt(pts, m) {
 // Frames of `file` covering media time [from, to]. Returns what the page needs: { base, ext, pts, first }.
 // Cached under cacheDir by content; a half-done extraction is never reused.
 export async function extractClip(file, { from = 0, to = Infinity, cacheDir, format = 'png', onLog = () => {} } = {}) {
-  // what ffprobe says about a file is kept next to its frames: listing every packet of 20 clips on every render cost a second
+  // what ffprobe says about a file is cached next to its frames (listing every packet is slow)
   const st = statSync(file);
   const memo = join(cacheDir, `probe-${createHash('sha1').update(JSON.stringify([file, st.size, st.mtimeMs, 1])).digest('hex').slice(0, 16)}.json`);
   let info = null;

@@ -51,8 +51,7 @@ export function readSource(project) {
   return { html, token: sha(html) };
 }
 
-// Atomic write guarded by the token the caller read. A mismatch means someone else (the agent, the
-// user in another tab) saved in between; we refuse instead of silently overwriting their work.
+// Atomic write guarded by the token the caller read: if someone else saved in between, refuse instead of overwriting.
 export function writeSource(project, html, baseToken, label) {
   const current = readFileSync(project.index, 'utf8');
   if (baseToken && sha(current) !== baseToken) throw new FmError('index.html changed since you read it — reload and retry', 409);
@@ -65,8 +64,7 @@ export function writeSource(project, html, baseToken, label) {
 }
 
 // ---------- history ----------
-// Every write keeps the previous source as .fm/history/NNNNNN.html plus one log line, so undo is
-// always "go back one save" no matter who saved (studio, `fm set`, or the agent editing index.html).
+// Every version is kept as .fm/history/NNNNNN.html plus a log line: undo is "go back one save", whoever saved.
 function historyDir(project) {
   const dir = join(project.om, 'history');
   mkdirSync(dir, { recursive: true });
@@ -115,8 +113,7 @@ export function undo(project) {
 }
 
 // ---------- variables ----------
-// Editable values are composition variables declared on <html data-composition-variables='[…]'>.
-// We rewrite only the `default` fields inside that one attribute and leave every other byte untouched.
+// Variables are declared on <html data-composition-variables='[…]'>; only their `default` fields are ever rewritten.
 const HTML_TAG = /<html\b(?:[^>"']|"[^"]*"|'[^']*')*>/i;
 const VAR_ATTR = /\sdata-composition-variables\s*=\s*('([^']*)'|"([^"]*)")/i;
 
@@ -247,8 +244,7 @@ export function setVariables(html, values) {
 }
 
 // ---------- scan ----------
-// A cheap static map of the source for agents: variables, addressable objects and their line numbers,
-// scene labels. The studio gets the live version (actual times) from the running composition.
+// A static map of the source for agents: variables, addressable objects with their lines, scene labels.
 export function scan(html) {
   const lines = html.split('\n');
   const lineOf = (index) => html.slice(0, index).split('\n').length;

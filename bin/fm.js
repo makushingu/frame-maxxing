@@ -199,8 +199,7 @@ async function main() {
 
     case 'render': {
       const project = openProject(pos[0] || '.');
-      // The soundtrack is a function of the timeline: rebuild it so a retimed film never exports stale sound. It reads the
-      // timeline from the first render browser; if it rewrites the <audio> tag, the browsers reload the film.
+      // rebuild the soundtrack from the first render browser's timeline, so a retimed film never exports stale sound
       const { hasSound, refreshRuntime, sound } = await import('../src/sound.js');
       const log = (l) => process.stderr.write(l + '\n');
       refreshRuntime(project, log); // before the browsers load the film: the page lent to the sound must run the current runtime
@@ -227,7 +226,7 @@ async function main() {
       let file = pos[0] || '.', sheetDir = null, scenes = null;
       if (!/\.(mp4|mov|webm|gif)$/i.test(file)) {
         const project = openProject(file), dir = join(project.root, 'out');
-        sheetDir = join(project.root, '.fm', 'sheets');
+        sheetDir = join(project.om, 'sheets');
         const vids = existsSync(dir) ? readdirSync(dir).filter((n) => /\.(mp4|webm|mov|gif)$/i.test(n)).map((n) => join(dir, n)) : [];
         if (!vids.length) throw new FmError('nothing rendered yet — run `fm render` first, or pass a video file');
         file = vids.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
@@ -301,11 +300,10 @@ function doctor() {
   const major = Number(process.versions.node.split('.')[0]);
   report.push([major >= 22, `Node ${process.versions.node}`, major >= 22 ? '' : 'need Node 22 or newer — https://nodejs.org']);
   const has = (bin) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], { stdio: 'ignore' }).status === 0;
-  const ff = (args) => spawnSync('ffmpeg', ['-hide_banner', ...args], { encoding: 'utf8' }).stdout || '';
   const hasFf = has('ffmpeg') && has('ffprobe');
   report.push([hasFf, 'FFmpeg + ffprobe (render, sound, qa)', 'brew install ffmpeg  /  apt install ffmpeg  /  winget install ffmpeg']);
   if (hasFf) {
-    const enc = ff(['-encoders']);
+    const enc = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout || '';
     const missing = ['libx264', 'prores_ks', 'libvpx-vp9', 'libopus'].filter((e) => !enc.includes(e));
     report.push([!missing.includes('libx264'), `encoders ${missing.length ? `missing ${missing.join(', ')}` : 'mp4 · mov · webm · gif'}`, missing.length ? 'mp4 needs libx264; mov needs prores_ks; webm needs libvpx-vp9 and libopus — a full FFmpeg build has them all' : '']);
   }
@@ -315,7 +313,4 @@ function doctor() {
   if (report.some(([ok]) => !ok)) process.exitCode = 2;
 }
 
-main().catch((e) => {
-  if (e instanceof FmError) { console.error(`fm: ${e.message}`); process.exitCode = 1; }
-  else { console.error(e); process.exitCode = 1; }
-});
+main().catch((e) => { console.error(e instanceof FmError ? `fm: ${e.message}` : e); process.exitCode = 1; });

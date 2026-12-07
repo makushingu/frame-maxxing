@@ -136,7 +136,7 @@ export function startStudio(project, { port = 4848, host = '127.0.0.1', lang = p
   });
 
   return new Promise((ok, fail) => {
-    server.on('error', fail);
+    server.on('error', (e) => { watcher.close(); fail(e); }); // a busy port: the caller tries the next one
     server.listen(port, host, () => {
       const close = () => { watcher.close(); for (const c of clients) c.end(); server.close(); };
       ok({ url: `http://${host === '127.0.0.1' ? 'localhost' : host}:${server.address().port}/`, close, server });
