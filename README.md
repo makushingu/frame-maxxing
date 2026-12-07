@@ -40,11 +40,16 @@ The agent reads one file, `skill/SKILL.md` (~1,500 words), and loads a reference
 | `fm check [dir]` | before rendering: structure, determinism, layout motion, files, text cut off / covered / low contrast, reading time, 3-second hook |
 | `fm still <dir> --at 0,2.5` | PNG key frames |
 | `fm sound [dir]` | the soundtrack: the film's ABC score or a real track (`--music <file>`), effects, ducking, -14 LUFS master |
-| `fm sfx "<words>"` | design one sound effect from a description |
+| `fm sfx "<words>"` | design one sound effect from a description (52 designs: whooshes, impacts, UI, footsteps, machines…); `--zz` plays ZzFX numbers |
+| `fm voice "<text>"` | narration from the engine you have (piper, OpenAI, ElevenLabs or any command); the music ducks under it |
+| `fm captions [dir]` | word-timed captions drawn in the film (box, pop, karaoke), aligned to the voice; checked for reading speed |
 | `fm beats <file>` | tempo, bars and sections of a track |
+| `fm study <video>` | learn a reference film's rhythm: cuts, shot lengths, energy, beat, cut sheets → `study.md` |
+| `fm cut <mode> <video>` | edit real footage: drop silences or filler words, keep ranges, reframe to 9:16, platform presets; EDL + timemap |
 | `fm samples build` | optional real-instrument pack (~55 MB, CC0/CC BY) |
 | `fm render [dir]` | MP4, MOV (ProRes alpha), WebM or GIF to `out/`; motion blur with `--blur` |
-| `fm qa [dir\|video]` | measure the render: pops, dead time, cuts vs plan, motion curve, flashes, black/frozen frames, loudness and true peak; `--sheet` contact sheets |
+| `fm verify [dir]` | determinism proof: the same frames in order, shuffled, after a reload and in a second browser |
+| `fm qa [dir\|video]` | measure the render: pops, dead time, cuts vs plan, motion curve, flashes, black/frozen frames, loudness and true peak, beat grid, sound offset; `--sheet` contact sheets |
 | `fm doctor` | check the setup |
 
 ## How the agent loop works

@@ -20,6 +20,18 @@ Derived parts: the gated workflow, the treatment and delivery report, and the qu
 
 Derived parts: the designed sound effects of `fm sfx` and their checks, and the sound-effect placement and mixing guidance in `skill/references/sound.md`.
 
+## Ideas, no code
+
+These features were written from scratch for framemaxxing; no code or text was copied. Thanks to the projects whose ideas or formats they follow:
+
+- Word-timed captions and narration (`fm captions`, `fm voice`): hyperframes (Apache-2.0), captions-cli (MIT).
+- Footage editing (`fm cut`): ffmpeg-skill by kajisho5 (MIT).
+- Reference study (`fm study`): openmotion (Apache-2.0).
+- Determinism proof and resumable render (`fm verify`, render segments): Multiplane (Apache-2.0).
+- Direction rules in `skill/references/direction.md`: video-shotcraft (Apache-2.0), brag (MIT), bang-motion (MIT), LottieFiles motion-design guidance.
+- Machine tells in music and the beat-grid check: music-composition-skills by jtydhr88 (MIT).
+- Foley families of `fm sfx`: bfxr2 (MIT). `fm sfx --zz` reads the parameter format of ZzFX by Frank Force (MIT), with its own synthesis code.
+
 ## MIT permission notice
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
