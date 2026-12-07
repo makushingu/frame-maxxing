@@ -1,9 +1,9 @@
-// Sound effects (FM.sfx, `fm sfx "words"`). A design is fn(o: { dur, pitch, intensity, note }, r, key) -> { sig: mono | [L, R],
+// Sound effects (FM.sfx, `fm sfx "words"`). A design is fn(o: { dur, pitch, intensity, note, kind }, r, key) -> { sig: mono | [L, R],
 // lead (s before the hit) }. Every take is audited and re-rendered with another seed when it fails.
 // Designs modelled on earshot (MIT, Leonxlnx/earshot) film effects.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof, noise, osc, partials, peakTo, reverse, rng, shape, sinp, undb } from './dsp.js';
+import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof, noise, osc, partials, peakTo, reverse, rng, shape, sinp, TAU, undb } from './dsp.js';
 import { saturate } from './fx.js';
 import { FmError } from './project.js';
 
@@ -41,6 +41,151 @@ export function air(r, dur, pk, f0, { q = 0.9, depth = 54, sink = 1.6, body = 0.
   return [L, R];
 }
 
+// ---------- foley: bodies, materials, machines ----------
+
+// a smooth random curve in -1..1 over time t (s): `hz` smoothstep-interpolated points per second, for slow wander
+const drift = (r, sec, hz) => { const p = Array.from({ length: Math.ceil(sec * hz) + 3 }, () => r() * 2 - 1); return (t) => { const x = Math.max(0, t) * hz, i = Math.min(p.length - 2, Math.floor(x)), f = Math.min(1, x - i), s = f * f * (3 - 2 * f); return p[i] + (p[i + 1] - p[i]) * s; }; };
+// a struck small metal piece (inharmonic partials)
+const clink = (r, f, tau) => partials(f, 7 * tau, [[1, 1, tau], [2.41, 0.6, tau * 0.7], [3.93, 0.4, tau * 0.5], [6.1, 0.25, tau * 0.3]], 0.0008, r);
+// one footfall on a surface (p: pitch ratio)
+const FOOT = {
+  wood: (r, p) => mix([fall(150 * p, 85 * p, 0.04, 0.035)], [nb(r, 0.05, 'bp', 520 * p, 1.4, 0.025), 0.8], [partials(210 * p, 0.4, [[1, 1, 0.05], [2.63, 0.35, 0.025], [4.1, 0.12, 0.012]], 0.001, r), 0.5]),
+  gravel: (r, p) => { const g = [[nb(r, 0.04, 'lp', 300 * p, 0.7, 0.03), 0.7]]; for (let k = 0; k < 26; k++) g.push([nb(r, 0.01, 'bp', (1800 + 3500 * r()) * p, 2, 0.002 + 0.004 * r()), (0.3 + 0.7 * r()) * (1 - k / 30), 0.13 * Math.pow(r(), 1.6)]); return mix(...g); },
+  metal: (r, p) => mix([fall(170 * p, 90 * p, 0.04, 0.03)], [partials(430 * p, 0.9, [[1, 1, 0.12], [2.76, 0.6, 0.09], [5.4, 0.35, 0.05], [8.93, 0.2, 0.03]], 0.001, r), 0.45], [nb(r, 0.02, 'bp', 3200 * p, 1.2, 0.006), 0.4]),
+};
+function steps(o, r) {
+  const dur = D(o, 2), foot = FOOT[o.kind ?? 'wood'], parts = [];
+  for (let t = 0, k = 0; t === 0 || t < dur - 0.3; t += 0.5 + 0.06 * (r() - 0.5), k++) {
+    const p = P(o) * (k % 2 ? 0.96 : 1.03), g = (0.55 + 0.45 * I(o)) * (0.85 + 0.15 * r());
+    parts.push([foot(r, p), g, t], [foot(r, p * 1.25), g * 0.45, t + 0.05 + 0.02 * r()]); // heel, then toe
+  }
+  return out(mix(...parts), 0.6);
+}
+// breath through two formants: an inhale swells to its stop, an exhale falls away; a gust is wind with a whistle
+function breath(o, r) {
+  const k = o.kind ?? 'exhale', dur = D(o, { gust: 2.2, inhale: 0.9, exhale: 1 }[k]), x = noise(dur, r), w = drift(r, dur, 3);
+  if (k === 'gust') {
+    const s = biquad(x, 'bp', (u) => (420 + 260 * w(u * dur)) * P(o), 0.9), wh = biquad(noise(dur, r), 'bp', (u) => (950 + 350 * w(u * dur)) * P(o), 9);
+    return out(rel(shape(mix([s], [wh, 0.5 + I(o)]), (u, t) => Math.pow(Math.sin(Math.PI * u), 1.5) * (0.7 + 0.3 * w(1.7 * t))), dur * 0.3), 0.4, dur / 2);
+  }
+  const f = k === 'inhale' ? [1300, 2700] : [650, 1500], y = mix([biquad(x, 'bp', f[0] * P(o), 2.2)], [biquad(x, 'bp', f[1] * P(o), 3), 0.7], [biquad(x, 'hp', 2 * f[1]), k === 'inhale' ? 0.2 : 0.05]);
+  return k === 'inhale' ? out(rel(shape(y, (u) => Math.pow(Math.min(1, u / 0.85), 1.6)), dur * 0.15), 0.35, dur * 0.85) : out(rel(shape(y, (u, t) => Math.min(1, t / 0.06) * Math.exp(-2.5 * u)), dur * 0.3), 0.35);
+}
+// a swarm: insects (buzzing saws wandering in pitch and distance) or a crowd (talkers: voiced syllables through moving formants)
+function swarm(o, r) {
+  const dur = D(o, o.kind === 'crowd' ? 3 : 2.5), n = N(dur), parts = [];
+  if (o.kind !== 'crowd') {
+    for (let v = 0; v < 7; v++) {
+      const w = drift(r, dur, 0.8), a = drift(r, dur, 0.6), vr = 7 + 6 * r(), f = (190 + 90 * r()) * P(o);
+      parts.push([shape(biquad(osc('saw', f, dur, { bend: (t) => 1 + 0.06 * w(t) + 0.012 * Math.sin(TAU * vr * t), phase: r() }), 'bp', 1800 * P(o), 0.8), (u, t) => Math.pow(0.55 + 0.45 * a(t), 2))]);
+    }
+    parts.push([biquad(noise(dur, r), 'bp', 4200, 1), 0.08]);
+  } else {
+    for (let v = 0; v < 7; v++) {
+      const f = (95 + 130 * r()) * P(o), w = drift(r, dur, 2), g = new Float32Array(n), fc = new Float32Array(n).fill(700);
+      for (let t = r() * 0.4; t < dur; t += 0.04 + 0.12 * r()) { // syllables, with breaths between phrases
+        const len = 0.09 + 0.2 * r(), i0 = N(t), m = N(len), c = [450, 700, 1100, 1700][Math.floor(r() * 4)] * P(o);
+        for (let i = 0; i < m && i0 + i < n; i++) { g[i0 + i] = Math.sin(Math.PI * i / m) ** 2; fc[i0 + i] = c; }
+        t += len + (r() < 0.12 ? 0.3 + 0.4 * r() : 0);
+      }
+      const s = biquad(osc('saw', f, dur, { bend: (t) => 1 + 0.08 * w(t), phase: r() }), 'bp', (u) => fc[Math.floor(u * (n - 1))], 2.5);
+      parts.push([shape(s, (u) => g[Math.floor(u * (n - 1))]), 0.6 + 0.4 * r()]);
+    }
+    parts.push([biquad(noise(dur, r), 'lp', 900), 0.5]);
+  }
+  return out(rel(shape(biquad(mix(...parts), 'lp', 3500), (u, t) => Math.min(1, t / 0.3)), 0.6), 0.4);
+}
+// motors: a hum spinning up and down, a servo whirr, a stepper singing its step rate through a resonant chassis
+function machine(o, r) {
+  const k = o.kind ?? 'hum', dur = D(o, { hum: 2, servo: 0.55, printer: 1.4 }[k]);
+  if (k === 'hum') {
+    const b = (t) => 0.5 + 0.5 * Math.min(1, t / 0.35, Math.max(0, dur - t) / 0.5), x = mix([osc('saw', 55 * P(o), dur, { bend: b })], [osc('square', 110 * P(o), dur, { bend: b }), 0.3], [osc('sine', 880 * P(o), dur, { bend: b }), 0.1 + 0.15 * I(o)], [biquad(noise(dur, r), 'bp', (u) => 1200 * b(u * dur), 1), 0.15]);
+    return out(rel(shape(biquad(x, 'lp', 2500), (u, t) => Math.min(1, t / 0.05) * (2 * b(t) - 1)), dur * 0.25), 0.45);
+  }
+  if (k === 'servo') {
+    const b = (t) => 1 + 1.4 * Math.min(1, t / 0.08, Math.max(0, dur - t) / 0.1), x = mix([osc('saw', 300 * P(o), dur, { bend: b })], [osc('square', 606 * P(o), dur, { bend: b }), 0.3]);
+    return out(rel(shape(biquad(x, 'bp', 1500 * P(o), 1.2), (u, t) => Math.min(1, t / 0.01) * (0.75 + 0.25 * Math.sin(TAU * 110 * t))), 0.08), 0.4);
+  }
+  const n = N(dur), x = new Float32Array(n), rates = [260, 390, 330, 520];
+  for (let t = 0; t < dur; ) { // segments at one step rate each, the carriage changing speed between them
+    const end = Math.min(dur, t + 0.12 + 0.25 * r()), f = rates[Math.floor(r() * 4)] * P(o);
+    for (; t < end; t += 1 / f) x[Math.min(n - 1, N(t))] += 1;
+  }
+  const y = mix([biquad(x, 'bp', 1800, 6)], [biquad(x, 'bp', 4200, 5), 0.4], [biquad(biquad(x, 'lp', 400), 'lp', 400), 3]);
+  return out(rel(shape(y, (u, t) => Math.min(1, t / 0.02)), 0.1), 0.4);
+}
+// loose small objects: a chain's links, a bunch of keys shaken twice, two dice bouncing then rolling
+function rattle(o, r) {
+  const k = o.kind ?? 'chain', parts = [];
+  if (k === 'chain') { parts.push([nb(r, 0.03, 'bp', 900, 1, 0.02), 0.5]); for (let j = 0; j < 24; j++) parts.push([clink(r, (1700 + 1800 * r()) * P(o), 0.02 + 0.04 * r()), 0.4 + 0.6 * r(), D(o, 0.8) * 0.6 * Math.pow(r(), 1.4)]); }
+  else if (k === 'keys') { for (const s of [0, D(o, 0.9) * 0.45]) for (let j = 0; j < 9; j++) parts.push([clink(r, (3200 + 3500 * r()) * P(o), 0.06 + 0.08 * r()), 0.4 + 0.6 * r(), s + 0.18 * Math.pow(r(), 1.5)]); }
+  else for (let d = 0; d < 2; d++) {
+    let t = 0.03 * r() + d * 0.02, gap = (0.16 + 0.05 * r()) * D(o, 0.9) / 0.9, g = 1;
+    const hit = () => mix([partials((1900 + 900 * r()) * P(o), 0.08, [[1, 1, 0.012], [2.3, 0.5, 0.008], [3.7, 0.3, 0.004]], 0.0006, r)], [nb(r, 0.02, 'lp', 600, 0.7, 0.008), 0.5]);
+    for (; gap > 0.012; t += gap, gap *= 0.62, g *= 0.8) parts.push([hit(), g, t]);
+    for (let j = 0; j < 6; j++, t += 0.025 + 0.02 * r()) parts.push([hit(), g * 0.5 * (1 - j / 7), t]); // the roll
+  }
+  return out(mix(...parts), 0.5);
+}
+// liquid into a glass: splash noise, a cavity resonance rising as it fills, a stream of bubble chirps
+function pour(o, r) {
+  const dur = D(o, 2.2), fill = (u) => 380 * Math.pow(4.5, u) * P(o), x = noise(dur, r), parts = [[biquad(x, 'bp', fill, 6), 0.6], [biquad(x, 'bp', 1100, 0.7), 0.35]];
+  for (let t = 0.05; t < dur - 0.2; t += 0.012 + 0.03 * r()) parts.push([decay(osc('sine', fill(t / dur) * (0.8 + 0.5 * r()), 0.06, { bend: (s) => 1 + 25 * s }), 0.01), 0.2 + 0.3 * r(), t]);
+  return out(rel(shape(mix(...parts), (u, t) => Math.min(1, t / 0.08)), dur * 0.15), 0.45);
+}
+// a zipper: tiny teeth clicks at a rate that rises and falls with the pull, over the fabric
+function zipper(o, r) {
+  const dur = D(o, 0.5), parts = [[shape(biquad(noise(dur, r), 'bp', 2200, 0.6), (u, t) => Math.min(1, t / 0.03)), 0.25]];
+  for (let t = 0.005; t < dur - 0.01; t += (0.85 + 0.3 * r()) / ((140 + 320 * Math.sin(Math.PI * t / dur)) * P(o))) parts.push([nb(r, 0.004, 'bp', (3500 + 1500 * r()) * P(o), 1.5, 0.0012), (0.5 + 0.5 * r()) * Math.min(1, (dur - t) / 0.12), t]); // the pull eases off at the end
+  return out(rel(mix(...parts), 0.15), 0.45);
+}
+// a mouse wheel flicked: plastic notches slowing down
+function scroll(o, r) {
+  const dur = D(o, 0.7), parts = [];
+  for (let t = 0, gap = 0.025; t < dur - 0.03; t += gap, gap *= 1.06) parts.push([mix([partials((3600 + 300 * r()) * P(o), 0.03, [[1, 1, 0.003], [1.7, 0.5, 0.002]], 0.0003, r)], [nb(r, 0.008, 'lp', 1200, 0.7, 0.004), 0.6]), (0.6 + 0.2 * r()) * (1 - 0.6 * t / dur), t]);
+  return out(mix(...parts), 0.4);
+}
+
+// ---------- ZzFX: the 20-number sound format ----------
+
+// Parameter order and defaults of the format (a 21st, filter, is read too). Times in seconds, frequencies in Hz;
+// slide in 500 Hz/s, deltaSlide in 500 Hz/s², bitCrush in hundreds of samples at 44.1 kHz.
+const ZZ = 'volume randomness frequency attack sustain release shape shapeCurve slide deltaSlide pitchJump pitchJumpTime repeatTime noise modulation bitCrush delay sustainVolume decay tremolo filter'.split(' ');
+const ZZ0 = [1, 0.05, 220, 0, 0, 0.1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+// "1,.05,220,,,.1", "[1,.05,220]" or "zzfx(...[1,.05,220])" -> { volume, randomness, ... }; an empty slot keeps the default
+export function zzParse(text) {
+  const s = String(text), v = (/\[([^\]]*)\]/.exec(s) || /zzfx\s*\(([^)]*)\)/i.exec(s) || [, s])[1].split(',').map((x) => x.trim());
+  while (v.length > ZZ.length && v[v.length - 1] === '') v.pop();
+  if (v.length > ZZ.length) throw new FmError(`zzfx: ${v.length} numbers, at most ${ZZ.length} (${ZZ.join(', ')})`);
+  return Object.fromEntries(ZZ.map((k, i) => {
+    const x = v[i] ?? '';
+    if (x !== '' && x !== 'undefined' && !Number.isFinite(Number(x))) throw new FmError(`zzfx: "${x}" is not a number (${k})`);
+    return [k, x === '' || x === 'undefined' ? ZZ0[i] : Number(x)];
+  }));
+}
+// Render parsed parameters at RATE (mono). Shapes: 0 sine, 1 triangle, 2 saw, 3 clipped tan, 4 noise, 5 square (duty shapeCurve / 2).
+// r draws the randomness and the noise, so a seed fixes the take; volume is left to the levelling; filter > 0 high-pass, < 0 low-pass at 2|filter| Hz.
+export function zzfx(p, r) {
+  const S = RATE, at = Math.max(9, p.attack * S), dc = p.decay * S, su = p.sustain * S, re = p.release * S, dl = Math.floor(p.delay * S);
+  const n = Math.max(1, Math.floor(at + dc + su + re + dl)), o = new Float32Array(n), sv = p.sustainVolume;
+  const rep = Math.floor(p.repeatTime * S), hold = Math.floor(p.bitCrush * 100 * S / 44100), jt = p.pitchJumpTime * S, mod = TAU * p.modulation / S;
+  let f = p.frequency * (1 + p.randomness * (r() * 2 - 1)), f0 = f, sl = p.slide * 500 / S, sl0 = sl, ph = 0, j = 1, s = 0;
+  for (let i = 0; i < n; i++) {
+    if (hold < 2 || i % hold === 0) {
+      const c = ph - Math.floor(ph), sh = p.shape;
+      s = sh >= 5 ? (c < p.shapeCurve / 2 ? 1 : -1) : sh >= 4 ? r() * 2 - 1 : sh >= 3 ? Math.max(-1, Math.min(1, Math.tan(TAU * c))) : sh >= 2 ? 1 - 2 * c : sh >= 1 ? 1 - 4 * Math.abs(Math.round(c) - c) : sinp(c);
+      if (sh < 5) s = Math.sign(s) * Math.abs(s) ** p.shapeCurve;
+      s *= (rep ? 1 - p.tremolo + p.tremolo * Math.sin(TAU * i / rep) : 1) * (i < at ? i / at : i < at + dc ? 1 - ((i - at) / dc) * (1 - sv) : i < at + dc + su ? sv : i < n - dl ? ((n - dl - i) / re) * sv : 0);
+    }
+    o[i] = dl ? s / 2 + (i < dl ? 0 : (i < n - dl ? 1 : (n - i) / dl) * o[i - dl] / 2) : s;
+    const fi = (f += sl += p.deltaSlide * 500 / S / S) * Math.cos(mod * i);
+    ph += fi * (1 + (p.noise ? p.noise * (r() * 2 - 1) : 0)) / S;
+    if (j && ++j > jt) { f += p.pitchJump; f0 += p.pitchJump; j = 0; }
+    if (rep && (i + 1) % rep === 0) { f = f0; sl = sl0; j = j || 1; }
+  }
+  return p.filter ? biquad(o, p.filter > 0 ? 'hp' : 'lp', 2 * Math.abs(p.filter), 2) : o;
+}
+
 export const SFX = {
   // ---- small: interface and arrivals
   pop: { about: 'a small element appears (note: scale degree)', words: 'appear bloop pip', fn: (o, r, key) => out(mix([fall(key(o.note ?? 5, 5) * P(o), key(o.note ?? 5, 4) * P(o), 0.09, 0.035)], [nb(r, 0.006, 'hp', 3000, 0.707, 0.002), 0.3]), 0.5) },
@@ -63,7 +208,7 @@ export const SFX = {
   sweep: { about: 'a resonant filter sweep up and back down: a transition (dur 1.2; peaks on the hit)', words: 'filter transition sweeper', fn: (o, r) => { const dur = D(o, 1.2), x = mix([osc('saw', 55 * P(o), dur)], [noise(dur, r), 0.5]); return out(rel(shape(biquad(x, 'lp', (u) => 180 * P(o) * Math.pow(2, (4.5 + I(o)) * Math.sin(Math.PI * u)), 5), (u) => (u < 0.5 ? Math.pow(Math.sin(Math.PI * u), 1.5) : 1)), dur / 2), 0.4, dur / 2); } },
   // ---- builds and falls
   riser: { about: 'a swell that ends on the hit (dur)', words: 'rise build buildup swell uplifter tension', allow: 'cut', fn: (o, r) => { const dur = D(o, 0.8), s = biquad(noise(dur, r), 'bp', (u) => (500 + 5000 * u * u) * P(o), 0.8), t = glide(180 * P(o), 720 * P(o), dur, 99); return out(shape(mix([s], [t, 0.15]), (u) => Math.pow(u, 2.2) * (u > 0.97 ? (1 - u) / 0.03 : 1)), 0.4, dur); } },
-  reverse: { about: 'a reversed cymbal swelling into the hit (dur; ends on `at`)', words: 'reverse-cymbal reversed suck backwards inhale', allow: 'cut', fn: (o, r) => { const dur = D(o, 1.2), x = reverse(mix([decay(biquad(noise(dur, r), 'hp', 2500 * P(o)), dur * 0.3)], [decay(biquad(noise(dur, r), 'bp', 7000 * P(o), 0.7), dur * 0.2), 0.6])); return out(x, 0.4, dur); } },
+  reverse: { about: 'a reversed cymbal swelling into the hit (dur; ends on `at`)', words: 'reverse-cymbal reversed suck backwards', allow: 'cut', fn: (o, r) => { const dur = D(o, 1.2), x = reverse(mix([decay(biquad(noise(dur, r), 'hp', 2500 * P(o)), dur * 0.3)], [decay(biquad(noise(dur, r), 'bp', 7000 * P(o), 0.7), dur * 0.2), 0.6])); return out(x, 0.4, dur); } },
   downlifter: { about: 'a falling noise sweep after a hit or into a quiet scene (dur 1.4)', words: 'downer fall falling drop-off down', fn: (o, r) => { const dur = D(o, 1.4), s = biquad(noise(dur, r), 'bp', (u) => 1500 * P(o) * Math.pow(2, -3 * u), 0.8), t = glide(500 * P(o), 60 * P(o), dur, 99); return out(rel(shape(mix([s], [t, 0.25]), (u, tt) => Math.min(1, tt / 0.02) * (1 - 0.6 * u)), dur * 0.4), 0.4); } },
   powerdown: { about: 'a tape stop / power down: everything slows to nothing (dur 0.9)', words: 'tape-stop shutdown power-down slowdown turn-off', fn: (o) => { const dur = D(o, 0.9), b = (t) => Math.max(30 / (220 * P(o)), Math.pow(Math.max(0, 1 - t / dur), 2)); const x = mix([osc('saw', 220 * P(o), dur, { bend: b })], [osc('saw', 330 * P(o), dur, { bend: b }), 0.6]); return out(rel(biquad(x, 'lp', (u) => 1800 * P(o) * b(u * dur), 0.8), dur * 0.45), 0.4); } },
   subdrop: { about: 'an 808 sub falling away under a drop or a big reveal (dur)', words: 'sub-drop sub 808 bass-drop', fn: (o) => { const dur = D(o, 1.4); return out(drive(fall(110 * P(o), 30 * P(o), dur * 0.6, dur * 0.15), 1.3), 0.8); } },
@@ -91,6 +236,17 @@ export const SFX = {
   // ---- digital
   glitch: { about: 'a digital stutter burst: a glitch cut, data corrupting, a screen switching', words: 'stutter digital corrupt error-glitch bitcrush', allow: 'clicks clip gap cut', fn: (o, r) => { const dur = D(o, 0.3), parts = []; for (let t = 0; t < dur; t += 0.018 + r() * 0.03) { const g = r() < 0.5 ? osc('square', (300 + r() * 2400) * P(o), 0.012 + r() * 0.02) : biquad(noise(0.015 + r() * 0.02, r), 'bp', 1000 + r() * 6000, 2); parts.push([decay(g, 0.02), 0.4 + r() * 0.6, t]); } return out(crush(mix(...parts), 3, 6), 0.4); } },
   static: { about: 'TV / radio static crackle (dur 1.0)', words: 'noise crackle radio tv interference white-noise hiss', fn: (o, r) => { const dur = D(o, 1), x = biquad(noise(dur, r), 'hp', 900 * P(o)); let g = 1, next = 0; return out(rel(shape(x, (u, t) => { if (t >= next) { g = 0.3 + 0.7 * r(); next = t + 0.02 + 0.04 * r(); } return g * (r() < 0.002 ? 3 : 1) * Math.min(1, t / 0.01); }), 0.08), 0.3); } },
+  // ---- foley: bodies, materials, machines (kind: the first is the default)
+  step: { about: 'footsteps, about two a second (dur 2)', kinds: 'wood gravel metal', words: 'footstep walk walking stomp stride boots heel', allow: 'gap', fn: steps },
+  breath: { about: 'a breath, or a gust of wind (dur)', kinds: 'exhale inhale gust', words: 'breathe breathing sigh blow gasp wind breeze', fn: breath },
+  swarm: { about: 'a swarm of insects or a murmuring crowd (dur 2.5-3)', kinds: 'insects crowd', words: 'bee insect buzzing mosquito hive murmur audience chatter people', fn: swarm },
+  machine: { about: 'a motor hum, a robot servo or a printer stepper (dur)', kinds: 'hum servo printer', words: 'motor engine robot robotic stepper mechanical whir whirr fan', fn: machine },
+  rattle: { about: 'loose small objects: chain links, a bunch of keys, two dice', kinds: 'chain keys dice', words: 'clatter clank rattling jingling keyring shake', allow: 'gap', fn: rattle },
+  pour: { about: 'liquid poured into a glass, the pitch rising as it fills (dur 2.2)', words: 'pouring poured water drink coffee juice fill-glass', fn: pour },
+  zipper: { about: 'a zipper pulled (dur 0.5)', words: 'zip unzip zipping jacket', fn: zipper },
+  scroll: { about: 'a mouse wheel flicked: notches slowing down (dur 0.7)', words: 'wheel scrolling mouse-wheel scroll-wheel ratchet notch', allow: 'gap', fn: scroll },
+  // ---- any ZzFX sound
+  zzfx: { about: 'a sound from ZzFX\'s 20 numbers (zz: "1,.05,220,…"; fm sfx --zz)', words: 'zz', allow: 'cut clip', fn: (o, r) => { const p = zzParse(o.zz ?? ''); return out(zzfx(p, r), 0.5, Math.max(9 / RATE, p.attack)); } },
 };
 
 // ---------- the take: audit, retries, finish ----------
@@ -175,15 +331,16 @@ export function finish(sig) {
 }
 
 export const TRIES = 4; // the first take and up to three new seeds
-// One clean take: { sig, lead, seed, warnings, tries } — first to pass the audit, else fewest warnings; a retry adds 101 (or ':k').
+// One clean take: { sig, lead, seed, warnings, tries, kind } — first to pass the audit, else fewest warnings; a retry adds 101 (or ':k').
 export function take(name, o = {}, seed = 0, key = C_MAJOR) {
-  const d = SFX[name];
+  const d = SFX[name], kinds = d?.kinds?.split(' ');
   if (!d) throw new FmError(`unknown sound effect: ${name}`);
+  if (kinds && o.kind != null && !kinds.includes(o.kind)) throw new FmError(`${name} has no kind "${o.kind}": ${kinds.join(', ')}`);
   let best = null;
   for (let k = 0; k < TRIES; k++) {
     const s = k === 0 ? seed : typeof seed === 'number' ? seed + 101 * k : `${seed}:${k}`;
     const { sig, lead } = d.fn(o, rng(s), key), fin = finish(sig), warnings = audit(fin, d.allow);
-    if (!best || warnings.length < best.warnings.length) best = { sig: fin, lead, seed: s, warnings, tries: k + 1 };
+    if (!best || warnings.length < best.warnings.length) best = { sig: fin, lead, seed: s, warnings, tries: k + 1, kind: kinds && (o.kind ?? kinds[0]) };
     if (!warnings.length) break;
   }
   return best;
@@ -221,7 +378,7 @@ const MODS = {
   long: { durX: 1.6 }, slow: { durX: 1.5 }, short: { durX: 0.6 }, quick: { durX: 0.6 }, fast: { durX: 0.6 }, snappy: { durX: 0.5 },
 };
 const stem = (w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
-const VOCAB = Object.entries(SFX).map(([name, d]) => ({ name, terms: new Map([[name, 6], ...d.words.split(' ').map((t) => [stem(t), 3])]) }));
+const VOCAB = Object.entries(SFX).map(([name, d]) => ({ name, terms: new Map([...(d.kinds?.split(' ') ?? []).map((t) => [stem(t), 1]), ...d.words.split(' ').map((t) => [stem(t), 3]), [name, 6]]) })); // a kind word only tips the balance
 
 // best design for plain words: { pick, also, mods, unknown } (pick null when nothing fits: `closest` instead)
 export function match(words) {
@@ -240,6 +397,8 @@ export function match(words) {
     return { name: v.name, s };
   }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
   for (const w of ws) if (!used.has(w) && !used.has(stem(w)) && !STOP.has(w)) unknown.push(w);
+  const kind = scored.length && SFX[scored[0].name].kinds?.split(' ').find((k) => ws.some((w) => stem(w) === stem(k)));
+  if (kind) mods.kind = kind;
   if (!scored.length) {
     const grams = (s) => new Set(Array.from({ length: Math.max(1, s.length - 1) }, (_, i) => s.slice(i, i + 2)));
     const sim = (a, b) => { const A = grams(a), B = grams(b); let n = 0; for (const g of A) if (B.has(g)) n++; return (2 * n) / (A.size + B.size); };
@@ -252,19 +411,22 @@ export function match(words) {
 // ---------- fm sfx ----------
 
 const f2 = (x) => x.toFixed(2);
-export const LIST_SFX = () => Object.entries(SFX).map(([k, v]) => `  ${k.padEnd(11)} ${v.about}`).join('\n');
+export const LIST_SFX = () => Object.entries(SFX).map(([k, v]) => `  ${k.padEnd(11)} ${v.about}${v.kinds ? ` (kind: ${v.kinds.replace(/ /g, ' | ')})` : ''}`).join('\n');
 
-// fm sfx "<words>" [-o file] [--seed n] [--dur s] [--pitch semitones] [--n takes] [--bits 16|24] [--sound name] | --list
+// fm sfx "<words>" [-o file] [--seed n] [--dur s] [--pitch semitones] [--kind k] [--n takes] [--bits 16|24] [--sound name] | --zz "<numbers>" | --list
 export async function sfxCommand(words, flags = {}) {
   if (flags.list) return `${Object.keys(SFX).length} designs (fm sfx "<words>" -o file.wav; in a film FM.sfx('<name>', at, { dur, pitch, gain, pan })):\n${LIST_SFX()}`;
-  if (!words && !flags.sound) throw new FmError('usage: fm sfx "<plain words>" [-o file.wav] [--seed n] [--dur s] [--pitch semitones] [--n takes] [--bits 16|24]  ·  fm sfx --list');
-  const m = flags.sound ? { pick: String(flags.sound), also: [], mods: {}, unknown: [] } : match(words);
+  if (!words && !flags.sound && !flags.zz) throw new FmError('usage: fm sfx "<plain words>" [-o file.wav] [--seed n] [--dur s] [--pitch semitones] [--kind k] [--n takes] [--bits 16|24]  ·  fm sfx --zz "<ZzFX numbers>"  ·  fm sfx --list');
+  if (flags.zz === true) throw new FmError('--zz needs the numbers: fm sfx --zz "1,.05,220,0,0,.1"');
+  const m = flags.zz ? { pick: 'zzfx', also: [], mods: {}, unknown: [] } : flags.sound ? { pick: String(flags.sound), also: [], mods: {}, unknown: [] } : match(words);
   if (!m.pick) return `no design for "${words}"; closest: ${m.closest.join(', ')} (fm sfx --list)`;
   if (!SFX[m.pick]) throw new FmError(`unknown design "${m.pick}" — fm sfx --list`);
   const { toWav } = await import('./sound.js');
   const o = { intensity: m.mods.intensity, pitch: (m.mods.pitch ?? 1) * (flags.pitch != null ? Math.pow(2, Number(flags.pitch) / 12) : 1) };
   if (flags.dur != null || m.mods.dur != null) o.dur = Number(flags.dur ?? m.mods.dur);
   else if (m.mods.durX) o.durX = m.mods.durX;
+  if (flags.kind ?? m.mods.kind) o.kind = String(flags.kind ?? m.mods.kind);
+  if (flags.zz) o.zz = String(flags.zz);
   const n = Math.max(1, Number(flags.n) || 1), seed0 = Number(flags.seed) || 0, bits = Number(flags.bits) === 16 ? 16 : 24;
   const base = resolve(flags.o || flags.out || `sfx-${m.pick}.wav`), lines = [];
   for (let i = 0; i < n; i++) {
@@ -275,10 +437,10 @@ export async function sfxCommand(words, flags = {}) {
     const file = n > 1 ? base.replace(/(\.wav)?$/i, `-${i + 1}.wav`) : base;
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, toWav(T, bits));
-    lines.push(`${file}: ${m.pick} (${f2(T.n / RATE)} s, hit at ${f2(t.lead)} s, peak ${(tp + g).toFixed(1)} dBTP, ${(lu + g).toFixed(1)} LUFS-M, ${t.warnings.length ? `not clean: ${t.warnings.map((w) => w.msg).join('; ')}` : 'clean'}, seed ${t.seed}${t.tries > 1 ? `, ${t.tries} tries` : ''}, rendered in ${ms} ms)`);
+    lines.push(`${file}: ${m.pick}${t.kind ? ` ${t.kind}` : ''} (${f2(T.n / RATE)} s, hit at ${f2(t.lead)} s, peak ${(tp + g).toFixed(1)} dBTP, ${(lu + g).toFixed(1)} LUFS-M, ${t.warnings.length ? `not clean: ${t.warnings.map((w) => w.msg).join('; ')}` : 'clean'}, seed ${t.seed}${t.tries > 1 ? `, ${t.tries} tries` : ''}, rendered in ${ms} ms)`);
   }
   const src = String(SFX[m.pick].fn), uses = { intensity: 'I(o)', pitch: 'P(o)', dur: 'D(o', durX: 'D(o' }; // what the design reads
-  const set = Object.entries(o).filter(([k, v]) => v != null && !(k === 'pitch' && v === 1)), said = ([k, v]) => `${k === 'durX' ? 'dur ×' : `${k} `}${+v.toFixed(2)}`;
+  const set = Object.entries(o).filter(([k, v]) => v != null && !(k === 'pitch' && v === 1) && k !== 'zz' && !(k === 'kind' && SFX[m.pick].kinds)), said = ([k, v]) => `${k === 'durX' ? 'dur ×' : `${k} `}${typeof v === 'number' ? +v.toFixed(2) : v}`;
   if (set.some(([k]) => src.includes(uses[k]))) lines.push(`  played with: ${set.filter(([k]) => src.includes(uses[k])).map(said).join(', ')}`);
   if (set.some(([k]) => !src.includes(uses[k]))) lines.push(`  ignored by ${m.pick}: ${set.filter(([k]) => !src.includes(uses[k])).map(said).join(', ')}`);
   if (m.unknown.length) lines.push(`  not understood: ${m.unknown.join(', ')}`);

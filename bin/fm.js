@@ -25,7 +25,7 @@ const HELP = `framemaxxing ${VERSION} — films made by your coding agent, edite
   fm check [dir] [--json] [--source]    before rendering: structure, determinism, motion, files, text, reading time, hook
   fm still <page|dir> [--at 0,2.5]      PNG key frames
   fm sound [dir] [--list] [--off] [--music <file>]   soundtrack from the score, track and FM.sfx hits
-  fm sfx "<words>" [-o file] [--list] [--seed n] [--dur s] [--pitch st]   design one sound effect, every take checked
+  fm sfx "<words>" [-o file] [--list] [--seed n] [--dur s] [--pitch st] [--kind k] | --zz "<ZzFX numbers>"   one sound effect, every take checked
   fm beats <file|dir> [--plot] [--bars] tempo, bars and sections of a track
   fm samples [build]                    the real-instrument pack (~55 MB, CC0/CC-BY): status or build
   fm render [dir] [--format mp4|mov|webm|gif] [--fps n] [--blur n] [--transparent] [--silent]   export to out/

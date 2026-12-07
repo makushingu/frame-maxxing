@@ -7,12 +7,12 @@ Read before the first scene (brief, plan) and again when a draft feels flat (pun
 Write `treatment.md` before any HTML:
 - **Idea**, one sentence: subject, turn, payoff. If it needs "and", it is two films.
 - **Format and length**: 16:9 (1920x1080), 9:16 (1080x1920) or 1:1. Shorts 15-30 s, launch/product 30-45 s, explainers 45-90 s. Cut length before adding speed.
-- **Promise**: 7 words at most, on screen by 3 s. **Accent** and the one thing it means. **Sources** (section 8).
-- **Beat sheet**: table of scene id, start-end, what happens, what is read (in order), camera, exit. Ids become the `scene:<id>` labels.
+- **Promise**: 7 words at most, on screen by 3 s. **Accent** and its one meaning. **Sources** (section 8).
+- **Beat sheet**: scene id, start-end, what is seen, what is read, camera, exit. Ids become `scene:<id>` labels.
 
-List three structures (single journey, before/after, list that turns, question then footage answers), pick one with a reason. Copying a previous film's arc makes films alike.
+List three structures (single journey, before/after, list that turns, question then footage answers) and pick one with a reason. A product **journey** (open, do the task, get the result) beats a row of stat cards: one stat card per film at most.
 
-Budget: the lead section gets 35-40% of the runtime. Typical promo: open 10%, hero 12-15%, feature climb 55-60%, finale 13-16%.
+Budget: open 10%, hero 12-15%, feature climb 55-60%, finale 13-16%; the lead section gets 35-40% of the runtime.
 
 | Route | Cuts | Use |
 |---|---|---|
@@ -20,103 +20,112 @@ Budget: the lead section gets 35-40% of the runtime. Typical promo: open 10%, he
 | Montage | on every beat | hype, hardware, "look how much it does" |
 | Hybrid | spine plus one or two bursts | most launch films |
 
-## 2. The hook (0-3 s)
+**Film about a code project.** Read the repo through nine questions before writing: what it is; who it is for; the one-sentence promise; the core loop (what a user does again and again); the proof (a test, a benchmark, a real output); the hero screen; the before/after; the one number that matters; the call to action. Every scene answers one of them.
 
-- Frame 0 is the poster: subject visible, never black or empty. Check with `fm still <dir> --at 0`.
-- Open already moving, on the subject: the product, the result, the question. No logo intro, no studio card.
-- Must work with sound off. Hook line (84 px or more at 1080p) and promise are legible by 3 s. The first scene starts with them.
-- Something new happens inside the first second; a cut or onset inside 3 s.
+## 2. The opening
+
+- Frame 0 is the poster and the thumbnail: bake a finished composition there (subject, title, colour), never black or a half-built frame. Check with `fm still <dir> --at 0`.
+- Open on one hero, already moving: the product, the result, the question. No logo intro, no studio card.
+- Works with sound off: hook line (84 px or more at 1080p) and promise legible by 3 s.
+- First drafts run too fast. The opening holds at least 3 s before the first cut or scene change.
 
 ## 3. Pacing and rhythm
 
-Rhythm is contrast between stretches, not tempo. Fast everywhere is as flat as slow everywhere.
+Rhythm is contrast between stretches. Fast everywhere is as flat as slow everywhere.
 
-**Energy contour.** Write energy 0-10 per few seconds before building. Rise in steps; each section adds something nameable (cuts double, camera starts travelling, a layer enters). Boring shapes: flat at 3-5 with a hit at the end; a peak in the last two seconds; the same move in every scene.
+**Energy contour.** Write energy 0-10 per few seconds before building. Rise in steps; each section adds something nameable (cuts double, the camera starts travelling, a layer enters). End on the peak: the last scene is the strongest, then the end card resolves it.
 
 | Stretch | Events per bar | Shot or move |
 |---|---|---|
 | Hook | 2-4 | 0.25-0.5 s moves |
 | Build | 2-4, rising | 1-2 beats |
 | Stop | 0-1 | hold 0.5-1.5 s before the peak |
-| Peak / burst | 4-8, one per beat | 0.3-1 s shots, 5-8 cuts, near 40-60% of length |
+| Peak / burst | 4-8, one per beat | 0.3-1 s shots, 5-8 cuts |
 | Resolve | 1-2 | end card held 1.5 s or more |
 
-- Land the hero on the strongest musical point (`FM.drop(i)`), picture and sound on the same frame. Over 30 s use two drops: a small one near a third, the big one near three quarters.
-- New information every 2-4 s; never more than about 1 s dead outside a designed hold. A living hold gets one quiet secondary move (light breathing, 1-3% camera creep), never shake. Data and wordmark holds stay still.
-- Cut on music with `FM.beat(n)`: action on the beat, setup a few frames before. In a build, intervals may halve (0.5, 0.25, 0.125 s), never under 3 frames.
+- **Speed is acceleration, not tempo.** A group of entrances arrives with shrinking gaps (0.3, 0.2, 0.12 s), then rests about 0.5 s. Constant fast motion reads as noise.
+- **Impacts are rare.** At most three full-frame or camera impacts per film (flash, slam, punch-in, whip), at least 16 beats apart. Everything else is a smaller move.
+- Land the hero on the strongest musical point (`FM.drop(i)`). Over 30 s: a small drop near a third, the big one near three quarters.
+- New information every 2-4 s; no more than about 1 s dead outside a designed hold. Cut on `FM.beat(n)`, setup a few frames before; never under 3 frames per shot.
 
-**Reading time.** Hold = max(1.5 s, 1.0 s + 0.3 s x words), counted from when the text finished arriving (a typewriter counts from its last character). Six words need about 2.8 s.
-- Title or chapter card 2.5-4 s. Each item of a comparison fully visible 2.5 s before the verdict.
-- Information-bearing elements are still for 1 s or more before a cut.
+**Reading time.** Hold = max(1.5 s, 1.0 s + 0.3 s x words), counted from when the text finished arriving. Title cards 2.5-4 s. Information stays still 1 s or more before a cut.
 
 ## 4. Easing and motion
 
-| Role | Ease | Duration at 1080p |
+| Role | Ease | Base duration at 1080p |
 |---|---|---|
-| Entrance | `expo.out`, `power3.out` | UI 0.25-0.4 s; word or line 0.5-0.8 s |
+| Entrance | `expo.out`, `power3.out` | UI 0.25-0.4 s; line 0.5-0.8 s |
 | Exit | `power2.in` | 40-60% of the entrance |
-| Move between states | `power3.inOut`, `expo.inOut` | 0.6-1.1 s |
-| Landing (click, state flip, hero) | `FM.spring(bounce)`, `back.out` | overshoot 5% at most |
-| Camera | `power3.inOut`, or spring without overshoot | 0.8-1.6 s |
-| Drift, rotation, loops | linear | any |
+| Between states | `power3.inOut`, `expo.inOut` | 0.6-1.1 s |
+| Landing (click, hero) | `FM.spring(bounce)`, `back.out` | overshoot 5% at most |
+| Camera | `power3.inOut`, spring without overshoot | 0.8-1.6 s |
+| Drift, loops | linear | any |
 
-- Nothing is linear except constant motion. Entrances need opacity plus 10-28 px of travel (or scale 0.86-0.99); opacity alone looks like a template fade.
-- Stagger: words 0.05-0.09 s, table cells 0.03-0.04 s, list items 0.05-0.06 s (0.10-0.15 s if they should be counted). Offset x (n-1) + duration must end before the next cue.
-- One thing moves with purpose; the rest is still or answers it. Offset delays, amplitudes and seeds so copies do not move in lockstep (`FM.random(seed)`).
+- **Distance sets duration.** Scale the base with travel: about 0.8x for 50 px, 1.6x for 400 px, 2x for a full-screen crossing. Same duration for every distance looks mechanical.
+- **Stagger children** 50-150 ms (words 50-90, list items 50-60, counted items 100-150). Offset x (n-1) + duration ends before the next cue.
+- **At most a third of the elements move at once.** One thing moves with purpose; the rest is still or answers it.
+- Entrances need opacity plus 10-28 px of travel (or scale 0.86-0.99); opacity alone looks like a template.
+- Offset delays and seeds so copies never move in lockstep (`FM.random(seed)`).
 
-## 5. Camera and depth
+## 5. Camera, depth and transitions
 
-- Prefer one world and `FM.camera` moves (`fit`, `focus`, `zoom`) over slide cuts: the viewer travels between ideas.
-- Push in on what is discussed (scale 1.0 to 1.1-1.4 over the shot); pull out to reveal scale or relation. Focus on the subject, not the frame centre.
-- A whip (0.2-0.35 s) joins two shots on a beat.
-- Depth: layer the scene and move layers at different rates (background 0.3x, mid 1x, foreground 1.5x of the camera move), or use `FM.space` arcs (orbit, crane) for 3D objects. Shadow or falloff separates layers.
-- Slide test: if scene N is scene N-1's layout with new text, restage: full-bleed material; a macro detail filling the frame; a row or stack in perspective with the camera stepping along it; many versions flying into a wall; two things colliding into one result on the beat.
+- Prefer one world and `FM.camera` moves (`fit`, `focus`, `zoom`) over slide cuts.
+- **The camera follows the click.** When the cursor acts, push in on the spot: 1.4-2.2x over 0.6-0.9 s, then release.
+- Push in on what is discussed (1.0 to 1.1-1.4 over the shot); pull out to reveal scale.
+- No handheld shake by default. A living hold gets one quiet move (1-3% creep, light breathing).
+- **Background: two or more layers moving** at different rates (0.3x and 1x of the camera, foreground 1.5x), or `FM.space` arcs. A static backdrop reads as a slide.
+- **Vary transitions.** Cut, whip (0.2-0.35 s on a beat), match move, push-through, mask: never the same one three times in a row.
+- Slide test: if scene N is scene N-1's layout with new text, restage (full-bleed material, a macro detail, a row in perspective).
 
 ## 6. Typography
 
-Six to eight words per beat at most; keep 4.5:1 contrast in every frame (scrim under text over images).
+Six to eight words per beat; 4.5:1 contrast in every frame (scrim under text over images).
 
-At 1080 on the short side, scale for other sizes:
-
-| Role | Size |
+| Role at 1080 short side | Size |
 |---|---|
-| Hook, big claim | 120-180 px (84 px minimum) |
-| Primary message | 56 px or more (about 5% of frame height) |
-| CTA, install command, URL, key term | 48 px or more |
-| Secondary text | 32 px or more |
-| Label | 24 px; nothing to be read goes below |
+| Hook, big claim | 120-180 px (84 minimum) |
+| Primary message | 56 px or more |
+| CTA, command, URL, key term | 48 px or more |
+| Secondary | 32 px or more |
+| Label | 24 px; nothing read goes below |
 
-- Safe areas: 16:9 margin 96 px. 9:16: keep text out of the top 150 px and bottom 300 px (platform UI), sides 64 px; keep key content in the centre square if 1:1 is planned.
-- Text is neutral (white or near-black); two typefaces at most; hierarchy by weight (700-900 claim, 400-500 support); tracking -2% to -4% on large type, +4% to +10% on small labels.
-- Kinetic type: reveal by word or line; per-character only as a deliberate hero effect. One type motion per film plus one hero variation.
+- Titles in sentence case, no final period.
+- Safe areas: 16:9 margin 96 px. 9:16: text out of the top 150 px and bottom 300 px, sides 64 px.
+- Neutral text, two typefaces at most, hierarchy by weight (700-900 claim, 400-500 support); tracking -2% to -4% large, +4% to +10% small labels.
+- Reveal by word or line; per-character only as the hero effect.
 
-## 7. Colour
+## 7. Colour and finish
 
-- Take colours from the real source (brand files, product UI, screenshots) before inventing.
-- System: neutral ground with a small cool or warm tint, one hue family, one accent. Hierarchy must read in greyscale.
-- The accent is scarce: under about 5% of pixels in most frames, one meaning. On every element it marks nothing.
+- Take colours from the real source (brand files, product UI) before inventing. Neutral ground, one hue family, one accent under about 5% of pixels with one meaning. Hierarchy reads in greyscale.
+- **One glow or shine effect, on the hero only.** Glow everywhere is no glow.
+- **A signature technique once.** The film's special move (a morph, a 3D flip, a type explosion) appears one time; repeated, it becomes the template.
 
 ## 8. Real material
 
-- Show the real product: the user's screenshots, recordings, logo files, photos. List every source and what it proves in `materials.md`.
-- Never draw a product or logo from memory. Rebuild a UI in HTML only traced over a capture, matching layout, copy and colours.
-- No material: ask once, else act out the promise in the viewer's world (the result, not a drawing of the tool). Label illustrative graphics as such, beside the graphic, 24 px or more.
-- Every number, comparison and "first/best/only" traces to a source. A tagline is not a claim; a figure is.
+- Show the real product: the user's screenshots, recordings, logos, photos. List each source and what it proves in `materials.md`.
+- Never draw a product or logo from memory; rebuild UI in HTML only traced over a capture.
+- No material: ask once, else act out the promise in the viewer's world. Label illustrative graphics as such, 24 px or more.
+- Every number and "first/best/only" traces to a source.
 
-## 9. Punch-up pass
+## 9. Sound direction
 
-Measure first: `fm qa`, `fm check`, `fm still <dir> --at` at every scene boundary and mid-scene. Then:
-1. Keep the idea, the spine object and approved copy. Redo layouts, eases, camera and cut points.
-2. If two stills read as the same picture, restage the scene (section 5).
-3. Rebuild the energy contour: place the stop, burst and hero on beats.
-4. Replace default or linear eases with section 4; add travel to entrances.
-5. Trim each hold to its reading time; delete the weakest scene before speeding up the rest.
-6. Add one quiet secondary move per hold and one hero moment (the only elastic move, the biggest push, the loudest hit).
+Hits follow the picture (sound.md). The same effect repeated alternates two variants and steps down in volume, 0.40 to 0.25, so the run feels like one gesture, not a machine.
 
-## 10. Failure patterns
+## 10. Punch-up pass
 
-- Slideshow (one stagger at t=0, then dead seconds) or screensaver (six endless loops).
+Measure first: `fm qa`, `fm check`, `fm still --at` at every scene boundary and mid-scene. Then:
+1. Keep the idea, the spine object and approved copy; redo layouts, eases, camera and cuts.
+2. Two stills that read as the same picture: restage (section 5).
+3. Rebuild the contour: stop, burst and hero on beats; end on the peak.
+4. Count impacts (three at most) and glows (one); cut the rest.
+5. Replace default or linear eases; scale durations with distance; add travel to entrances.
+6. Trim holds to reading time; delete the weakest scene before speeding up the rest.
+
+## 11. Failure patterns
+
+- Slideshow (one stagger at t=0, then dead seconds) or screensaver (endless loops).
 - Every scene the same card that grows, holds, shrinks; every ease 0.6-0.8 s.
-- Logo or title before the first useful frame; empty frame 0.
-- Fast everywhere with no stop; or a flat build with one hit at the end.
-- Judging from code instead of stills: look at frames before claiming anything.
+- A wall of stat cards instead of the product in use.
+- Shake, flashes and glow on everything; the signature move done four times.
+- Logo before the first useful frame; empty frame 0; an opening rushed under 3 s.
+- Judging from code instead of stills.
