@@ -9,6 +9,7 @@ import { openFilm } from './capture.js';
 import { isHdr, probeVideo } from './frames.js';
 import { FmError, readSource, readVariables } from './project.js';
 import { CUT_TOLERANCE, cutAlignment } from './track.js';
+import { captionFindings, readCaptions } from './captions.js';
 
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', '-apple-system', 'blinkmacsystemfont', 'emoji', 'math', 'fangsong', 'inherit', 'initial', 'unset', 'revert', 'none']);
 
@@ -115,6 +116,7 @@ export function checkSource(project) {
   if (!media.length) add('warning', 'no-real-material', 'the film loads no image, video or logo file — if it is about a product, it is drawing the product instead of showing it. Collect the real material into materials/ first and build from it: the logo file, real screenshots or recordings, a rebuild only traced over a capture (skill/SKILL.md, workflow step 2)');
   else if (media.every((u) => /icon|logo|favicon|wordmark|avatar/i.test(u))) add('warning', 'only-logo', `the only files the film loads are icons or logos (${[...new Set(media)].slice(0, 3).join(', ')}) — the interface and pictures are drawn, not shown. Use real screenshots or recordings of the product (in materials/), or rebuild only over a capture`);
   else if (!existsSync(join(project.root, 'materials.md'))) add('warning', 'no-materials-list', 'no materials.md — list what the film is made of and where each piece came from, one line per file');
+  found.push(...captionFindings(readCaptions(noComments))); // captions: long enough, slow enough, one at a time
   return found;
 }
 
@@ -219,7 +221,7 @@ const READABLE = `(() => {
     const r = el.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     if (o < 0.9 || r.width < 2 || r.height < 2 || cx < 0 || cy < 0 || cx > W || cy > H) continue;
     if (!ids.has(el)) ids.set(el, (window.__fmReadN = (window.__fmReadN || 0) + 1));
-    out.push({ id: ids.get(el), name: el.getAttribute('data-fm-id') ? '[' + el.getAttribute('data-fm-id') + ']' : el.id ? '#' + el.id : el.tagName.toLowerCase(), text: el.textContent.trim().replace(/\\s+/g, ' ') });
+    out.push({ id: ids.get(el), cap: !!el.closest('.fm-cap'), name: el.getAttribute('data-fm-id') ? '[' + el.getAttribute('data-fm-id') + ']' : el.id ? '#' + el.id : el.tagName.toLowerCase(), text: el.textContent.trim().replace(/\\s+/g, ' ') });
   }
   return out;
 })()`;
@@ -308,7 +310,7 @@ export async function checkPage(project, { samples = 24, fps = 30, readRate = 3.
     }
     for (const h of held.values()) {
       const n = words(h.text), need = n / readRate + readPad;
-      if (n >= 1 && h.best < need - step / 2) add('warning', 'read-time', `${h.name} "${h.text.slice(0, 40)}" is readable for ${h.best.toFixed(1)}s — ${n} word${n === 1 ? '' : 's'} need ${need.toFixed(1)}s (${readRate} words a second + ${readPad}s): hold it longer or say less`, h.bestFrom * step);
+      if (n >= 1 && !h.cap && h.best < need - step / 2) add('warning', 'read-time', `${h.name} "${h.text.slice(0, 40)}" is readable for ${h.best.toFixed(1)}s — ${n} word${n === 1 ? '' : 's'} need ${need.toFixed(1)}s (${readRate} words a second + ${readPad}s): hold it longer or say less`, h.bestFrom * step);
     }
     if (dur > hookBy && (hook == null || hook > hookBy)) add('warning', 'no-hook', `no text on screen in the first ${hookBy}s${hook != null ? ` (the first at ${hook.toFixed(1)}s)` : ''} — most viewers start muted and decide in those seconds: say what this is early`, 0);
     onLog(`read     ${k} times for reading holds`);

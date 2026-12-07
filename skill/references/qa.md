@@ -37,7 +37,8 @@ Errors block the render. Warnings do not: fix them or report them as compromises
 | | `low-contrast` | warning | Below 4.5:1 (3:1 for large text): darken or lighten one side |
 | | `blank-frame` | warning | First or last frame is one flat colour: start in motion, end on the brand |
 | | `signature-covers` | warning | Keep one corner of the end frame clear, or pin `data-fm-signature="<corner>"` (`off` to disable) |
-| | reading time | warning | Each text must stay on screen long enough to read: lengthen the hold or cut words |
+| | reading time | warning | Each text must stay on screen long enough to read: lengthen the hold or cut words (captions: next row) |
+| Captions | `caption-short`, `caption-fast`, `caption-overlap` | warning | Cues ≥ 0.8 s, ≤ 20 chars/s (17 comfortable), one at a time: fewer words per cue, slower voice |
 | | 3-second hook | warning | Something meaningful must move within 3 s: open on the subject |
 | Music sync | `music-missing` | error | Put the track in `assets/music/` |
 | | `music-beats` | warning | No beat map yet: run `fm sound` |
@@ -45,7 +46,7 @@ Errors block the render. Warnings do not: fix them or report them as compromises
 | | `cut-off-beat` | warning | Scene cuts >tolerance from a beat: place them on `FM.beat(n)` / `FM.downbeat(n)` |
 | | `stale-sound` | warning | Soundtrack length differs from the film by >0.1 s: run `fm sound` |
 
-Escape hatches, for deliberate layouts only: `data-layout-allow-overflow`, `-overlap`, `-occlusion` on the element or an ancestor. Report each use.
+Escape hatches (deliberate layouts only, report each use): `data-layout-allow-overflow`, `-overlap`, `-occlusion` on the element or an ancestor.
 
 ## 2. `fm qa` — after rendering
 

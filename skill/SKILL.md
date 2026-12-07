@@ -22,6 +22,7 @@ The bar: someone who never heard of the product watches once, sound on, and want
 | `fm still <dir> --at 0,2.5` | PNG key frames |
 | `fm sound [dir]` | soundtrack from the score, track and `FM.sfx` hits; `--list` effects and styles; `--music <file>` a real track |
 | `fm sfx "<words>" [-o file]` | design one sound effect; `--list`, `--seed n`, `--kind`; `--zz "<ZzFX numbers>"` |
+| `fm voice "<text>"` · `fm captions` | narration by text-to-speech (music ducks under it); word-timed captions (contract.md) |
 | `fm beats <file>` | tempo, bars and sections of a track |
 | `fm render [dir]` | MP4 to `out/` (`--format mov\|webm\|gif`, `--fps`, `--blur`, `--transparent`) |
 | `fm qa [dir\|video]` | measure the render; `--sheet` contact sheets, `--loop` |
@@ -98,7 +99,7 @@ After a batch of edits: `fm check`; before calling it ready: `fm render` + `fm q
 
 | When you need | Read |
 |---|---|
-| the page API: variables, ids, scenes, timeline subset, camera, media, determinism details | references/contract.md |
+| the page API: variables, ids, scenes, timeline subset, camera, media, captions, determinism | references/contract.md |
 | craft: treatment, opening, pacing, impacts, easing, camera, type, colour, punch-up | references/direction.md |
 | a score: choosing the world, ABC, instruments and kits, fitting to cuts | references/music.md (grooves in references/worlds/, form in references/scores/) |
 | sound effects: when to hit, motion-to-effect table, foley kinds, ZzFX, mix levels | references/sound.md |

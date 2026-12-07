@@ -94,7 +94,7 @@ The first kind is the default; words pick one too (`fm sfx "footsteps on gravel"
 
 - The music bed is levelled to -18 LUFS alone, effects against it, the master normalised to -14 LUFS with a limiter. Change `gain` in 0.1-0.3 steps.
 - Over a real track effects start -8 dB under it: `FM.music({ sfx: dB })`, -4 to -6 for a sparse track, -10 to -12 for a dense one. Big hits duck the music.
-- Narration (`<audio id="fm-voice">` with `fm-cues` timings): music ducks about 10 dB under words. Keep hits in the pauses or on a word's first frame.
+- Narration: `fm voice "<text>" --engine piper|openai|elevenlabs|cmd [--at s]` writes `assets/voice.wav` (48 kHz mono, -14 LUFS), `voice.json` and `<audio id="fm-voice">`; a user's file goes in the same tag. Keys only from `$OPENAI_API_KEY`, `$ELEVENLABS_API_KEY` (`$PIPER_MODEL` for piper); `--cmd "tts {text} -o {out}"` runs any program without a shell. `fm sound` ducks the music ~10 dB under the speech (word timings from `fm captions`, else the voice's own level), carves 1-4 kHz, bed ~12 LU under the voice. Keep hits off the words: in the pauses, or on a word's first frame.
 - Output is high-passed at 30 Hz. One owner of the sub at a time; under a loud kick set `subdrop` gain to 0.6.
 - Keep `sparkle`, `shutter`, `tick` (above 6 kHz) low: they vanish on laptops and sting on earbuds.
 - Targets: -14 LUFS, true peak at or under -1 dBTP, no unplanned silence (`fm qa` measures).

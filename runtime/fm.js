@@ -340,6 +340,76 @@
   };
   FM.words = () => load().slice();
 
+  // Captions from fm-cues ({ words, cues, style }, written by `fm captions`): one line of word spans per cue, each word
+  // .past, .now (with --p 0..1 through it) or .next at the timeline's time, so any seek draws the same frame.
+  const CAP_CSS = `.fm-cap{position:absolute;left:50%;transform:translateX(-50%);z-index:90;text-align:center;font-size:var(--cap-size);font-weight:800;line-height:1.25;color:#fff;pointer-events:none;--cap-accent:#ffd60a}
+.fm-cap-line{display:none}.fm-cap-line.on{display:block}
+.fm-cap-box .fm-cap-line.on{display:inline;padding:.08em .35em;border-radius:.18em;background:rgba(0,0,0,.74);line-height:1.5;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.fm-cap-box .now{color:var(--cap-accent)}
+.fm-cap-pop{-webkit-text-stroke:.1em #000;paint-order:stroke fill;text-shadow:0 .05em .18em rgba(0,0,0,.55)}
+.fm-cap-pop .fm-w{display:inline-block}.fm-cap-pop .next{visibility:hidden}
+.fm-cap-pop .now{color:var(--cap-accent);transform:scale(calc(1.18 - .18 * min(1, var(--p) * 4)))}
+.fm-cap-karaoke{filter:drop-shadow(0 .04em .1em rgba(0,0,0,.9))}
+.fm-cap-karaoke .fm-cap-line.on{display:inline;padding:.08em .35em;border-radius:.18em;background:rgba(0,0,0,.5);line-height:1.5;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.fm-cap-karaoke .fm-w{color:transparent;-webkit-background-clip:text;background-clip:text;background-image:linear-gradient(90deg,var(--cap-accent) calc(var(--p) * 100%),rgba(255,255,255,.94) calc(var(--p) * 100%))}`;
+  FM.captions = function (tl, opts) {
+    if (tl && typeof tl.seek !== 'function') { opts = tl; tl = null; }
+    const node = document.getElementById('fm-cues'), o = { ...(node ? JSON.parse(node.textContent) : {}), ...(opts || {}) };
+    const list = o.words || [], style = o.style || 'box', cues = (o.cues || []).slice();
+    if (!cues.length) for (let i = 0; i < list.length; i += 5) cues.push({ start: list[i].start, end: list[Math.min(list.length, i + 5) - 1].end, from: i, to: Math.min(list.length, i + 5) });
+    const root = document.querySelector('[data-composition-id]') || document.body;
+    const W = +root.getAttribute('data-width') || innerWidth, H = +root.getAttribute('data-height') || innerHeight, tall = H > W;
+    if (!document.getElementById('fm-cap-css')) { const s = document.createElement('style'); s.id = 'fm-cap-css'; s.textContent = CAP_CSS; document.head.appendChild(s); }
+    const box = document.createElement('div'), st = box.style;
+    box.className = 'fm-cap fm-cap-' + style;
+    box.setAttribute('data-fm-id', o.id || 'captions');
+    // safe zones: 9:16 stays 90 % wide and above the bottom 20 % (the platform's buttons and caption bar); 16:9 within title-safe
+    st.setProperty('--cap-size', (o.size || Math.round(Math.min(W, H) * 0.055)) + 'px');
+    st.width = (o.width || (tall ? 90 : 80)) + '%';
+    st.bottom = (o.bottom != null ? o.bottom : tall ? 20 : 8) + '%';
+    if (o.accent) st.setProperty('--cap-accent', o.accent);
+    const lines = cues.map((c) => {
+      const line = document.createElement('div'), spans = [];
+      line.className = 'fm-cap-line';
+      for (let i = c.from; i < c.to; i++) {
+        if (i > c.from) line.appendChild(document.createTextNode(' '));
+        const w = document.createElement('span');
+        w.className = 'fm-w next'; w.textContent = list[i].word; w.style.setProperty('--p', '0');
+        line.appendChild(w); spans.push(w);
+      }
+      box.appendChild(line);
+      return { c, line, spans };
+    });
+    root.appendChild(box);
+    let on = null;
+    const draw = (t) => {
+      const cur = lines.find((l) => t >= l.c.start && t < l.c.end) || null;
+      if (on && on !== cur) on.line.classList.remove('on');
+      on = cur;
+      if (!cur) return;
+      cur.line.classList.add('on');
+      cur.spans.forEach((w, k) => {
+        const x = list[cur.c.from + k];
+        w.className = 'fm-w ' + (t >= x.end ? 'past' : t >= x.start ? 'now' : 'next');
+        w.style.setProperty('--p', Math.min(1, Math.max(0, (t - x.start) / Math.max(1e-3, x.end - x.start))).toFixed(3));
+      });
+    };
+    // every seek (time, seek, progress) reaches totalTime on an FM timeline; a bare { seek } timeline is wrapped as it is
+    const attach = (x) => {
+      const k = typeof x.totalTime === 'function' ? 'totalTime' : 'seek', orig = x[k];
+      x[k] = function (t) {
+        const r = orig.apply(this, arguments);
+        if (arguments.length) draw(k === 'totalTime' ? orig.call(this) : typeof t === 'string' ? (this.labels || {})[t] || 0 : +t || 0);
+        return r;
+      };
+    };
+    const find = () => tl || (window.__timelines || {})[root.getAttribute('data-composition-id')] || Object.values(window.__timelines || {})[0];
+    if (find()) attach(find());
+    else document.addEventListener('DOMContentLoaded', () => { if (!find()) throw new Error('framemaxxing: FM.captions found no timeline in window.__timelines'); attach(find()); }, { once: true });
+    draw(0);
+    return { el: box, draw };
+  };
+
   // Sound: `fm sound` reads these declarations (FM.sfx hits, FM.music) and renders assets/sound.wav; nothing plays here.
   const hits = [];
   let music = {};

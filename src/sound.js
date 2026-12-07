@@ -14,6 +14,7 @@ import { N, RATE, biquad, db, decay, drive, ensemble, glide, kweight, mix, mtof,
 import { LIST_SFX, SFX, air, crush, peakAll, take } from './sfx.js';
 import { CHANNELS, REVERBS, applyChain, glue, plate } from './fx.js';
 import { readScore, renderComposed } from './composed.js';
+import { speech } from './captions.js';
 import { packDir } from './samples.js';
 import { DRUMS, INSTRUMENTS, MOODS, voice, drum, PRODUCTS, STYLES, deg, describe, master, pickBpm, plan, pump, renderScore } from './score.js';
 
@@ -315,7 +316,7 @@ export function applySound(html, { src, duration, off = false }) {
 
 // Older projects lacking the marker get vendor/fm.js (and the clip engine) refreshed; old copies go to .fm/vendor-backup.
 export function refreshRuntime(project, log) {
-  const pairs = [['runtime/fm.js', 'vendor/fm.js', 'fm-beats'], ['runtime/clip/clip.js', 'vendor/clip/clip.js', 'C.SFX']];
+  const pairs = [['runtime/fm.js', 'vendor/fm.js', 'FM.captions'], ['runtime/clip/clip.js', 'vendor/clip/clip.js', 'C.SFX']];
   for (const [from, to, marker] of pairs) {
     const target = join(project.root, to);
     if (!existsSync(target) || readFileSync(target, 'utf8').includes(marker)) continue;
@@ -487,16 +488,18 @@ export async function sound(project, opts = {}, log = () => {}) {
   try { words = cues ? JSON.parse(cues[1]).words || [] : []; } catch { /* no words */ }
   const voiceTag = VOICE.exec(html);
   const voiceFile = voiceTag ? join(project.root, attrs(voiceTag[0]).src || 'assets/voice.wav') : null;
-  let voiceLufs = null;
+  let voiceLufs = null, spoken = [];
   if (voiceFile && existsSync(voiceFile)) {
     const w = readWav(voiceFile);
-    if (w && w.rate === RATE) voiceLufs = loudness(w.data, null) + 3; // a mono voice plays on both speakers: +3 LU over one channel
+    if (w && w.rate === RATE) voiceLufs = loudness(w.data, null); // the render upmixes a mono voice at -3 dB a side: as loud as it measures
+    // without word timings the music ducks under the voice's own speech (its RMS envelope), placed at its data-start
+    if (w && !words.length) { const at = Number(attrs(voiceTag[0])['data-start']) || 0; spoken = speech(w.data, w.rate).map((s) => ({ start: s.start + at, end: s.end + at })); }
   }
   // The soundtrack is a pure function of its inputs: when none changed, reuse assets/sound.wav.
   const LIB = dirname(fileURLToPath(import.meta.url));
   const stamp = (f) => { try { const st = statSync(f); return `${st.size}:${st.mtimeMs}`; } catch { return null; } };
   const key = createHash('sha256').update(JSON.stringify({
-    p0: { ...p0, errors: undefined }, words, score: readScore(html), voiced: !!voiceTag, voice: voiceFile && stamp(voiceFile), music: musicFlag || null, ext: ext && { file: stamp(ext.file), map: beatsTag(ext.data) },
+    p0: { ...p0, errors: undefined }, words, spoken, score: readScore(html), voiced: !!voiceTag, voice: voiceFile && stamp(voiceFile), music: musicFlag || null, ext: ext && { file: stamp(ext.file), map: beatsTag(ext.data) },
     pack: process.env.FM_SAMPLES === 'off' ? 'off' : stamp(join(packDir(), 'manifest.json')),
     code: soundCode(LIB),
   })).digest('hex');
@@ -511,7 +514,7 @@ export async function sound(project, opts = {}, log = () => {}) {
       return m.report.replace(/^took .*$/m, `took     ${((Date.now() - t0) / 1000).toFixed(1)}s — nothing changed since the last run, assets/sound.wav reused (--fresh rebuilds it)`);
     }
   }
-  const { p, hits, out2, finalLufs, peak, musicOn, musicTarget, trackInfo, sfxOffset, composed } = mixdown(p0, { voiced: !!voiceTag, words, voiceLufs, musicOff: musicFlag === 'off', score: readScore(html), external: ext });
+  const { p, hits, out2, finalLufs, peak, musicOn, musicTarget, trackInfo, sfxOffset, composed } = mixdown(p0, { voiced: !!voiceTag, words: words.length ? words : spoken, voiceLufs, musicOff: musicFlag === 'off', score: readScore(html), external: ext });
   mkdirSync(assets, { recursive: true });
   writeFileSync(wav, toWav(out2));
   const fresh = readSource(project);
@@ -556,7 +559,7 @@ export async function sound(project, opts = {}, log = () => {}) {
   if (musicOn && !trackInfo && !composed) lines.push('hint     the music is synthesized and it shows. Write a score for this film (an fm-score, skill/references/music.md) or use a real track: `fm sound --music <file>`. The built-in generator is the fallback — say so when you deliver.');
   if (!musicOn) lines.push('warning  no music: effects alone sound like a slideshow with clicks. Deliver with a score (fm-score) or a track (fm sound --music <file>) unless the user asked for silence.');
   lines.push(hits.length ? `effects  ${hits.length} hits: ${Object.entries(counts).map(([k, v]) => `${k}×${v}`).join(', ')}${trackInfo ? ` · ${sfxOffset} dB under the track (FM.music({ sfx }) to change) — one effect per cut at most` : ''}` : 'effects  none — mark the moments that land with FM.sfx(name, at) (fm sound --list); a film without hits sounds like a slideshow');
-  if (voiceTag) lines.push(`voice    music ducked −10 dB and carved around 2 kHz under ${words.length} words; bed ${musicTarget.toFixed(1)} LUFS${voiceLufs != null ? ` (voice ${voiceLufs.toFixed(1)})` : ''}`);
+  if (voiceTag) lines.push(`voice    music ducked −10 dB and carved around 2 kHz under ${words.length ? `${words.length} words` : `${spoken.length} stretch${spoken.length === 1 ? '' : 'es'} of speech`}; bed ${musicTarget.toFixed(1)} LUFS${voiceLufs != null ? ` (voice ${voiceLufs.toFixed(1)})` : ''}`);
   lines.push(`took     ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   mkdirSync(project.om, { recursive: true });
   writeFileSync(memo, JSON.stringify({ key, wav: stamp(wav), duration: p.duration, hits: hits.map((h) => r3(h.at)), report: lines.join('\n') }));

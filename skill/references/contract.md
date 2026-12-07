@@ -91,7 +91,16 @@ Renders, stills and the studio jump to a time; nothing plays up to it. Every fra
 - `FM.sfx(name, at, { gain, pan, pitch, note, dur })`: a sound effect; returns `at`, so `tl.to('.card', {…}, FM.sfx('thud', 5.6))`. Names: `fm sound --list`. See sound.md.
 - `FM.music({ src, start, bpm, sfx, marks, off })`: the music declaration (`fm sound --music <file>` writes it). Without `src`, an `fm-score` script is the music (music.md).
 - `FM.beat(n)`, `FM.downbeat(n)`, `FM.drop(i)`, `FM.section(i)`: times on the music's grid, exact after `fm sound` has read the track: `tl.addLabel('scene:hero', FM.drop(0))`.
-- `FM.cue('word', nth, 'start' | 'end')`, `FM.words()`: word timings from `<script type="application/json" id="fm-cues">` when the film has a narration file (`<audio id="fm-voice" src="assets/voice.wav">`).
+- `FM.cue('word', nth, 'start' | 'end')`, `FM.words()`: word timings from `<script type="application/json" id="fm-cues">` when the film has a narration file (`<audio id="fm-voice" src="assets/voice.wav">`, `fm voice` makes one).
+
+## Captions
+
+`fm captions` writes `captions.json` and one marked block before `</body>` (`<!-- fm:captions -->`: the `fm-cues` data and `FM.captions()`); rerun it rather than editing the block, `fm undo` reverts it.
+- Timings: `--words words.json` (`[{ w, s, e }]`, `{ words: [{ word, start, end }] }`, Whisper or whisper.cpp JSON), or `--text "…"` aligned on the speech of `--wav` (default: `voice.json` from `fm voice`, placed at its `--at`), or `--text "…" --dur s --from s` spread by word length (an estimate). Plain `fm captions --style …` restyles what is there.
+- Cues: at most 5 words and 3 s, a break after punctuation or before a silence over 0.7 s; each stays 0.5 s after its last word unless the next comes.
+- Styles: `box` (dark box, the spoken word in the accent), `pop` (outlined, words appear as spoken, the current one pops), `karaoke` (a fill sweeps each word). Words carry `.past` / `.now` / `.next` and `--p` (0-1 through the word): restyle `.fm-cap-<style> .now`. `--cap-accent` sets the colour.
+- Placement: 9:16 at 90 % width above the bottom 20 % (the platform's buttons and caption bar), 16:9 at 80 % width, 8 % up. Called by hand, `FM.captions(tl?, { style, size, width, bottom, accent })` overrides them (px; width and bottom in %).
+- Pace the voice for them: `fm check` warns on cues under 0.8 s, over 20 characters a second, or overlapping.
 
 ## Media
 
